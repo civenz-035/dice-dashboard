@@ -285,7 +285,9 @@ function updateBase(s: FusionState, cfg: FusionConfig, activeChance?: number): v
   if (cfg.autoCalBaseBet) {
     const d = divisorByMul(effMul, s.allowedLosses)
     s.divisor = d
-    s.baseBet = Number.isFinite(d) && d > 0 ? Math.max(s.cycleStartBalance / d, cfg.minBet) : cfg.minBet
+    // Vault mode: use originalCycleBalance (non-vaulted capital); Compound: use current cycle base
+    const capitalBase = cfg.enableVault ? s.originalCycleBalance : s.cycleStartBalance
+    s.baseBet = Number.isFinite(d) && d > 0 ? Math.max(capitalBase / d, cfg.minBet) : cfg.minBet
   } else {
     s.baseBet = Math.max(cfg.manualBaseBet, cfg.minBet)
     s.divisor = 1
@@ -311,7 +313,9 @@ function switchToWager(s: FusionState, cfg: FusionConfig): void {
   s.mode = 'WAGER'
   s.lossStreak = 0
   s.consecutiveLosses = 0
-  s.wagerCycleStart = s.balance
+  // Vault mode: working balance excludes vault; Compound: full balance
+  const workingBal = cfg.enableVault ? s.balance : s.balance
+  s.wagerCycleStart = workingBal
   s.wagerBaseBet = cfg.autoCalBaseBet
     ? Math.max(s.wagerCycleStart * (cfg.wagerBetPct / 100), cfg.minBet)
     : Math.max(cfg.manualBaseBet, cfg.minBet)
@@ -324,6 +328,7 @@ function switchToProfit(s: FusionState, cfg: FusionConfig): void {
   s.mode = 'PROFIT'
   s.lossStreak = 0
   s.consecutiveLosses = 0
+  // Vault mode: profit cycle tracks working balance; originalCycleBalance stays as capital ref
   s.profitCycleStart = s.balance
   s.cycleStartBalance = s.balance
   s.chance = cfg.autoChance ? randomChance(cfg) : cfg.chanceFixed
