@@ -166,6 +166,27 @@ const FusionPanel = () => {
   // ──────────────────────────────────────────────────────────────
   // LIVE API FUNCTIONS
   // ──────────────────────────────────────────────────────────────
+  /** Safely POST JSON and parse the reply, with a clear error when empty/invalid. */
+  const postJson = async (url: string, payload: unknown) => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const text = await response.text()
+    if (!text) {
+      throw new Error(
+        `Backend returned an empty response (HTTP ${response.status}). ` +
+          'Is the live API running? Start it with: cd dice-dashboard/backend && python live_api.py',
+      )
+    }
+    try {
+      return JSON.parse(text)
+    } catch {
+      throw new Error(`Invalid JSON from backend (HTTP ${response.status}): ${text.slice(0, 160)}`)
+    }
+  }
+
   const checkLiveConnection = async () => {
     if (!apiKey.trim()) {
       setLiveStatus({ error: 'Please enter API key' })
@@ -176,12 +197,7 @@ const FusionPanel = () => {
     setLiveStatus(null)
 
     try {
-      const response = await fetch('/api/fusion/live/status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey, currency, baseUrl }),
-      })
-      const data = await response.json()
+      const data = await postJson('/api/fusion/live/status', { apiKey, currency, baseUrl })
 
       if (data.ok) {
         setLiveStatus({
@@ -213,20 +229,15 @@ const FusionPanel = () => {
     setLiveResult(null)
 
     try {
-      const response = await fetch('/api/fusion/live/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          apiKey,
-          currency,
-          baseUrl,
-          mode: config.mainMode,
-          rounds: 10, // Safety limit
-          chance: config.autoChance ? config.chanceMin : config.chanceFixed,
-          lossMul: config.autoCalLossMul ? undefined : config.manualLossMul,
-        }),
+      const data = await postJson('/api/fusion/live/run', {
+        apiKey,
+        currency,
+        baseUrl,
+        mode: config.mainMode,
+        rounds: 10, // Safety limit
+        chance: config.autoChance ? config.chanceMin : config.chanceFixed,
+        lossMul: config.autoCalLossMul ? undefined : config.manualLossMul,
       })
-      const data = await response.json()
 
       if (data.ok) {
         setLiveResult(data)

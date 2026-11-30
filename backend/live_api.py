@@ -274,7 +274,14 @@ async def health() -> dict[str, str]:
 
 if __name__ == "__main__":
     import uvicorn
+    # Force UTF-8 for Windows console
+    import sys
+    if sys.stdout.encoding != 'utf-8':
+        sys.stdout.reconfigure(encoding='utf-8')
+    if sys.stderr.encoding != 'utf-8':
+        sys.stderr.reconfigure(encoding='utf-8')
+    
     port = int(os.environ.get("DASHBOARD_API_PORT", "7374"))
-    print(f"🎲 Dice Dashboard Live API running on http://localhost:{port}")
-    print("⚠️  LIVE MODE: Real money betting enabled!")
+    print(f"Dice Dashboard Live API running on http://localhost:{port}")
+    print("WARNING: LIVE MODE - Real money betting enabled!")
     uvicorn.run(app, host="127.0.0.1", port=port)
