@@ -6,6 +6,7 @@ export type FusionConfig = {
   startBalance: number
   houseEdge: number
   maxRounds: number
+  roundDelay: number // GLOBAL_ROUND_DELAY (seconds between rounds in simulator)
 
   mainMode: 1 | 2
 
@@ -41,48 +42,58 @@ export type FusionConfig = {
   stopProfit: number
   stopLoss: number
   stopLossStreak: number
+
+  // Optional: Live API settings (not used in simulation)
+  currency?: string // pol, trx, usdt, ltc, doge, btc
+  baseUrl?: string // https://stake.bz, https://stake.com, ...
 }
 
 // Values mirror config/fusion.env (SSOT for the fusion engines).
+// Last synced: 2026-11-30
 export const DEFAULT_FUSION: FusionConfig = {
-  startBalance: 1.00585939,
-  houseEdge: 1.0,
-  maxRounds: 20000,
+  startBalance: 70.88530943, // START_BALANCE
+  houseEdge: 1.0, // HE
+  maxRounds: 20000, // GLOBAL_MAX_ROUNDS
+  roundDelay: 0.01, // GLOBAL_ROUND_DELAY
 
-  mainMode: 2,
+  mainMode: 2, // FUSION_MAIN_MODE
 
-  enableVault: false,
+  enableVault: false, // FUSION_ENABLE_VAULT (0 = off, 1 = on)
 
-  autoCalBaseBet: true,
-  manualBaseBet: 0.002,
+  autoCalBaseBet: false, // AUTO_CAL_BASE_BET (0 = manual, 1 = auto)
+  manualBaseBet: 0.01, // FUSION_MANUAL_BASE_BET
 
-  autoCalLossMul: true,
-  manualLossMul: 1.06,
+  autoCalLossMul: false, // AUTO_CAL_LOSS_MUL (0 = manual, 1 = auto)
+  manualLossMul: 1.006, // FUSION_MANUAL_LOSS_MUL
 
-  autoCalAllowedLoss: true,
-  riskAlpha: 0.01,
-  allowedLosses: 700,
-  minBet: 0.001,
+  autoCalAllowedLoss: false, // AUTO_CAL_ALLOWED_LOSS (0 = manual, 1 = auto)
+  riskAlpha: 0.01, // FUSION_RISK_ALPHA
+  allowedLosses: 700, // FUSION_ALLOWED_LOSSES
+  minBet: 0.005, // FUSION_MIN_BET
 
-  wagerChance: 98.0,
-  wagerBetPct: 2.5,
-  wagerTarget: 100.0,
-  enableWagerTarget: true,
+  wagerChance: 98.0, // FUSION_WAGER_CHANCE
+  wagerBetPct: 2.5, // FUSION_WAGER_BET_PCT
+  wagerTarget: 100.0, // FUSION_WAGER_TARGET
+  enableWagerTarget: true, // FUSION_ENABLE_WAGER_TARGET
 
-  lossCutPct: 4.0,
-  recoverProfitPct: 1.0,
+  lossCutPct: 4.0, // FUSION_LOSS_CUT_PCT
+  recoverProfitPct: 1.0, // FUSION_RECOVER_PROFIT_PCT
 
-  autoChance: true,
-  chanceMin: 0.5,
-  chanceMax: 0.88,
-  chanceFixed: 0.5,
-  randomOnWin: true,
-  randomOnLose: false,
-  riskBonusPct: 10.0,
+  autoChance: false, // FUSION_AUTO_CHANCE (0 = fixed, 1 = random)
+  chanceMin: 0.5, // FUSION_CHANCE_MIN
+  chanceMax: 0.88, // FUSION_CHANCE_MAX
+  chanceFixed: 0.5, // FUSION_CHANCE_FIXED
+  randomOnWin: false, // FUSION_RANDOM_ON_WIN
+  randomOnLose: false, // FUSION_RANDOM_ON_LOSE
+  riskBonusPct: 10.0, // FUSION_RISK_BONUS_PCT
 
-  stopProfit: 1.0,
-  stopLoss: 0.0,
-  stopLossStreak: 0,
+  stopProfit: 0.5, // FUSION_STOP_PROFIT (0.5 = +50% ROI)
+  stopLoss: 0.0, // FUSION_STOP_LOSS (0 = off)
+  stopLossStreak: 0, // FUSION_STOP_LOSS_STREAK (0 = no limit)
+
+  // Optional live API (not used in simulation, but stored for UI completeness)
+  currency: 'pol', // STAKE_CURRENCY
+  baseUrl: 'https://stake.bz', // STAKE_BASE_URL
 }
 
 export const FUSION_KEY = 'dice-lab-fusion-config'

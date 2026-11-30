@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState, useMemo } from 'react'
 import {
   type FusionConfig,
   DEFAULT_FUSION,
@@ -30,6 +30,7 @@ const GROUPS: Group[] = [
       { key: 'startBalance', label: 'Start Balance', type: 'number', step: 0.0001 },
       { key: 'houseEdge', label: 'House Edge %', type: 'number', step: 0.1 },
       { key: 'maxRounds', label: 'Max Rounds', type: 'number', step: 100 },
+      { key: 'roundDelay', label: 'Round Delay (s)', type: 'number', step: 0.01, hint: 'หน่วงเวลาระหว่างรอบใน Simulator' },
     ],
   },
   {
@@ -121,6 +122,19 @@ const GROUPS: Group[] = [
 const FusionPanel = () => {
   const [config, setConfig] = useState<FusionConfig>(() => loadFusionConfig())
   const [savedAt, setSavedAt] = useState<string | null>(null)
+  
+  // Live API state
+  const [apiKey, setApiKey] = useState('')
+  const [currency, setCurrency] = useState('trx')
+  const [liveStatus, setLiveStatus] = useState<{
+    connected?: boolean
+    balance?: number
+    latency?: number
+    error?: string
+  } | null>(null)
+  const [checkingConnection, setCheckingConnection] = useState(false)
+  const [runningLive, setRunningLive] = useState(false)
+  const [liveResult, setLiveResult] = useState<any>(null)
 
   const set = <K extends keyof FusionConfig>(key: K, value: FusionConfig[K]) => {
     setConfig((prev) => ({ ...prev, [key]: value }))
@@ -147,6 +161,80 @@ const FusionPanel = () => {
     const payout = payoutFor(ref, useHe ? config.houseEdge : 0)
     return { ref, mul, n, d, base, payout }
   }, [config])
+
+  // ──────────────────────────────────────────────────────────────
+  // LIVE API FUNCTIONS
+  // ──────────────────────────────────────────────────────────────
+  const checkLiveConnection = async () => {
+    if (!apiKey.trim()) {
+      setLiveStatus({ error: 'Please enter API key' })
+      return
+    }
+
+    setCheckingConnection(true)
+    setLiveStatus(null)
+
+    try {
+      const response = await fetch('/api/fusion/live/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey, currency }),
+      })
+      const data = await response.json()
+
+      if (data.ok) {
+        setLiveStatus({
+          connected: true,
+          balance: data.balance,
+          latency: data.latency,
+        })
+      } else {
+        setLiveStatus({ error: data.error })
+      }
+    } catch (err: any) {
+      setLiveStatus({ error: err.message || 'Connection failed' })
+    } finally {
+      setCheckingConnection(false)
+    }
+  }
+
+  const runLiveMode = async () => {
+    if (!liveStatus?.connected) {
+      alert('Please check connection first')
+      return
+    }
+
+    if (!confirm(`⚠️ LIVE MODE: This will place REAL bets with ${currency.toUpperCase()}\n\nContinue?`)) {
+      return
+    }
+
+    setRunningLive(true)
+    setLiveResult(null)
+
+    try {
+      const response = await fetch('/api/fusion/live/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiKey,
+          currency,
+          mode: config.mainMode,
+          rounds: 5, // Safety limit
+        }),
+      })
+      const data = await response.json()
+
+      if (data.ok) {
+        setLiveResult(data)
+      } else {
+        alert(`Live run failed: ${data.error}`)
+      }
+    } catch (err: any) {
+      alert(`Error: ${err.message}`)
+    } finally {
+      setRunningLive(false)
+    }
+  }
 
   return (
     <div className="flex flex-col h-full min-h-0 gap-2">
@@ -223,6 +311,118 @@ const FusionPanel = () => {
             <span className="text-xs font-bold font-mono text-accent2">{k.v}</span>
           </div>
         ))}
+      </div>
+
+      {/* ──────────────────────────────────────────────────────────────
+          LIVE API SECTION
+          ────────────────────────────────────────────────────────────── */}
+      <div className="bg-gradient-to-r from-yellow-900/20 to-orange-900/20 border border-yellow-700/50 rounded-xl p-3 shrink-0">
+        <h3 className="text-[11px] font-bold uppercase tracking-wider text-yellow-400 mb-2 flex items-center gap-2">
+          🔴 LIVE API MODE
+          <span className="text-[9px] text-yellow-600 font-normal">
+            (Real Money Betting)
+          </span>
+        </h3>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          {/* API Key */}
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] text-muted">API Key</label>
+            <input
+              type="password"
+              placeholder="STAKE_API_KEY"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              className="input-field py-1 text-xs"
+            />
+          </div>
+
+          {/* Currency */}
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] text-muted">Currency</label>
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className="input-field py-1 text-xs"
+            >
+              <option value="trx">TRX</option>
+              <option value="usdt">USDT</option>
+              <option value="btc">BTC</option>
+              <option value="eth">ETH</option>
+              <option value="ltc">LTC</option>
+              <option value="doge">DOGE</option>
+            </select>
+          </div>
+
+          {/* Actions */}
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] text-muted">Actions</label>
+            <div className="flex gap-1">
+              <button
+                onClick={checkLiveConnection}
+                disabled={checkingConnection || !apiKey}
+                className="btn text-[11px] px-2 py-1 flex-1"
+              >
+                {checkingConnection ? '⏳ Checking...' : '🔌 Check'}
+              </button>
+              <button
+                onClick={runLiveMode}
+                disabled={runningLive || !liveStatus?.connected}
+                className="btn btn-primary text-[11px] px-2 py-1 flex-1"
+              >
+                {runningLive ? '⏳ Running...' : '🚀 Run Live'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Status */}
+        {liveStatus && (
+          <div className="mt-2 p-2 rounded-lg bg-black/30">
+            {liveStatus.connected ? (
+              <div className="flex items-center gap-3 text-[10px]">
+                <span className="text-green-400">✅ Connected</span>
+                <span>
+                  Balance: <span className="font-mono font-bold">{liveStatus.balance?.toFixed(8)} {currency.toUpperCase()}</span>
+                </span>
+                <span className="text-muted">
+                  ({liveStatus.latency}ms)
+                </span>
+              </div>
+            ) : (
+              <span className="text-red-400 text-[10px]">❌ {liveStatus.error}</span>
+            )}
+          </div>
+        )}
+
+        {/* Live Result */}
+        {liveResult && (
+          <div className="mt-2 p-2 rounded-lg bg-black/30">
+            <h4 className="text-[10px] font-bold text-success mb-1">Live Run Complete</h4>
+            <div className="grid grid-cols-3 gap-2 text-[10px]">
+              <div>
+                Rounds: <span className="font-mono font-bold">{liveResult.rounds}</span>
+              </div>
+              <div>
+                W/L: <span className="text-green-400">{liveResult.wins}</span>/<span className="text-red-400">{liveResult.losses}</span>
+              </div>
+              <div>
+                Net P/L: <span className={liveResult.net_pnl >= 0 ? 'text-green-400' : 'text-red-400'}>
+                  {liveResult.net_pnl >= 0 ? '+' : ''}{liveResult.net_pnl.toFixed(8)} {liveResult.currency}
+                </span>
+              </div>
+              <div>
+                Start: <span className="font-mono">{liveResult.start_balance.toFixed(8)}</span>
+              </div>
+              <div>
+                Final: <span className="font-mono">{liveResult.final_balance.toFixed(8)}</span>
+              </div>
+              <div>
+                Wagered: <span className="font-mono">{liveResult.total_wagered.toFixed(8)}</span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* groups */}
