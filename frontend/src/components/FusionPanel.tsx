@@ -125,7 +125,8 @@ const FusionPanel = () => {
   
   // Live API state
   const [apiKey, setApiKey] = useState('')
-  const [currency, setCurrency] = useState('trx')
+  const [currency, setCurrency] = useState('pol')
+  const [baseUrl, setBaseUrl] = useState('https://stake.bz')
   const [liveStatus, setLiveStatus] = useState<{
     connected?: boolean
     balance?: number
@@ -178,7 +179,7 @@ const FusionPanel = () => {
       const response = await fetch('/api/fusion/live/status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey, currency }),
+        body: JSON.stringify({ apiKey, currency, baseUrl }),
       })
       const data = await response.json()
 
@@ -218,8 +219,11 @@ const FusionPanel = () => {
         body: JSON.stringify({
           apiKey,
           currency,
+          baseUrl,
           mode: config.mainMode,
-          rounds: 5, // Safety limit
+          rounds: 10, // Safety limit
+          chance: config.autoChance ? config.chanceMin : config.chanceFixed,
+          lossMul: config.autoCalLossMul ? undefined : config.manualLossMul,
         }),
       })
       const data = await response.json()
@@ -324,7 +328,7 @@ const FusionPanel = () => {
           </span>
         </h3>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
           {/* API Key */}
           <div className="flex flex-col gap-1">
             <label className="text-[10px] text-muted">API Key</label>
@@ -345,12 +349,27 @@ const FusionPanel = () => {
               onChange={(e) => setCurrency(e.target.value)}
               className="input-field py-1 text-xs"
             >
+              <option value="pol">POL</option>
               <option value="trx">TRX</option>
               <option value="usdt">USDT</option>
               <option value="btc">BTC</option>
               <option value="eth">ETH</option>
               <option value="ltc">LTC</option>
               <option value="doge">DOGE</option>
+            </select>
+          </div>
+
+          {/* Base URL */}
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] text-muted">Base URL</label>
+            <select
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              className="input-field py-1 text-xs"
+            >
+              <option value="https://stake.bz">stake.bz</option>
+              <option value="https://stake.com">stake.com</option>
+              <option value="https://playstake.club">playstake.club</option>
             </select>
           </div>
 
