@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dice Dashboard - New Tab Design Preview</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom scrollbar hide */
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* Smooth transitions */
+        .tab-btn { transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
+        
+        /* Demo background */
+        body { background: #0a0a0f; }
+    </style>
+</head>
+<body class="text-gray-300 min-h-screen">
+
+    <div class="max-w-6xl mx-auto p-8">
+        <h1 class="text-3xl font-bold text-white mb-2">🎲 Dice Dashboard</h1>
+        <p class="text-gray-500 mb-12">Tab Design Options - Clean & Minimal</p>
+
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <!-- OPTION 1: Minimal Pills (RECOMMENDED) -->
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <section class="mb-16">
+            <div class="flex items-center gap-3 mb-6">
+                <span class="bg-green-500 text-black text-xs font-bold px-2 py-1 rounded">RECOMMENDED</span>
+                <h2 class="text-xl font-semibold text-white">1. Minimal Pills</h2>
+            </div>
+            
+            <div class="bg-gray-950 p-8 rounded-2xl border border-gray-800/50">
+                <nav class="flex items-center gap-1 p-1.5 bg-gray-900/50 rounded-full w-fit" id="tabs-pill">
+                    <button class="tab-btn relative px-5 py-2.5 text-sm font-medium rounded-full flex items-center gap-2 bg-white text-gray-950 shadow-lg" data-tab="dice">
+                        <span class="text-base">🎲</span>
+                        <span>Dice</span>
+                    </button>
+                    <button class="tab-btn relative px-5 py-2.5 text-sm font-medium rounded-full flex items-center gap-2 text-gray-400 hover:text-gray-200 hover:bg-gray-800/50" data-tab="fusion">
+                        <span class="text-base">💎</span>
+                        <span>Fusion</span>
+                    </button>
+                    <button class="tab-btn relative px-5 py-2.5 text-sm font-medium rounded-full flex items-center gap-2 text-gray-400 hover:text-gray-200 hover:bg-gray-800/50" data-tab="monitor">
+                        <span class="text-base">📊</span>
+                        <span>Monitor</span>
+                    </button>
+                    <button class="tab-btn relative px-5 py-2.5 text-sm font-medium rounded-full flex items-center gap-2 text-gray-400 hover:text-gray-200 hover:bg-gray-800/50" data-tab="calc">
+                        <span class="text-base">🧮</span>
+                        <span>Calc</span>
+                    </button>
+                    <button class="tab-btn relative px-5 py-2.5 text-sm font-medium rounded-full flex items-center gap-2 text-gray-400 hover:text-gray-200 hover:bg-gray-800/50" data-tab="settings">
+                        <span class="text-base">⚙️</span>
+                        <span>Settings</span>
+                    </button>
+                </nav>
+                <div class="mt-6 text-gray-500 text-sm" id="desc-pill">
+                    <span class="text-white font-medium">Dice</span> — Standard dice simulator
+                </div>
+            </div>
+            <p class="text-gray-600 text-sm mt-3">✨ Clean, minimal, active state pops with white background</p>
+        </section>
+
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <!-- OPTION 2: Underline Clean -->
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <section class="mb-16">
+            <h2 class="text-xl font-semibold text-white mb-6">2. Underline Clean</h2>
+            
+            <div class="bg-gray-950 p-8 rounded-2xl border border-gray-800/50">
+                <nav class="flex items-center border-b border-gray-800" id="tabs-underline">
+                    <button class="tab-btn relative px-6 py-4 text-sm font-medium flex items-center gap-2 text-white" data-tab="dice">
+                        <span class="text-base">🎲</span>
+                        <span>Dice</span>
+                        <span class="absolute bottom-0 left-0 right-0 h-0.5 bg-white rounded-full"></span>
+                    </button>
+                    <button class="tab-btn relative px-6 py-4 text-sm font-medium flex items-center gap-2 text-gray-500 hover:text-gray-300" data-tab="fusion">
+                        <span class="text-base">💎</span>
+                        <span>Fusion</span>
+                    </button>
+                    <button class="tab-btn relative px-6 py-4 text-sm font-medium flex items-center gap-2 text-gray-500 hover:text-gray-300" data-tab="monitor">
+                        <span class="text-base">📊</span>
+                        <span>Monitor</span>
+                    </button>
+                    <button class="tab-btn relative px-6 py-4 text-sm font-medium flex items-center gap-2 text-gray-500 hover:text-gray-300" data-tab="calc">
+                        <span class="text-base">🧮</span>
+                        <span>Calc</span>
+                    </button>
+                    <button class="tab-btn relative px-6 py-4 text-sm font-medium flex items-center gap-2 text-gray-500 hover:text-gray-300" data-tab="settings">
+                        <span class="text-base">⚙️</span>
+                        <span>Settings</span>
+                    </button>
+                </nav>
+            </div>
+            <p class="text-gray-600 text-sm mt-3">Simple underline, traditional tab style</p>
+        </section>
+
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <!-- OPTION 3: Vertical Sidebar -->
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <section class="mb-16">
+            <h2 class="text-xl font-semibold text-white mb-6">3. Vertical Sidebar</h2>
+            
+            <div class="bg-gray-950 p-0 rounded-2xl border border-gray-800/50 overflow-hidden">
+                <div class="flex h-[400px]">
+                    <nav class="w-20 flex flex-col items-center py-6 gap-2 border-r border-gray-800/50 bg-gray-900/30" id="tabs-sidebar">
+                        <button class="tab-btn w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1 transition-all bg-white text-gray-950" data-tab="dice">
+                            <span class="text-lg">🎲</span>
+                            <span class="text-[10px] font-medium">Dice</span>
+                        </button>
+                        <button class="tab-btn w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1 transition-all text-gray-500 hover:text-gray-300 hover:bg-gray-800/30" data-tab="fusion">
+                            <span class="text-lg">💎</span>
+                            <span class="text-[10px] font-medium">Fusion</span>
+                        </button>
+                        <button class="tab-btn w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1 transition-all text-gray-500 hover:text-gray-300 hover:bg-gray-800/30" data-tab="monitor">
+                            <span class="text-lg">📊</span>
+                            <span class="text-[10px] font-medium">Monitor</span>
+                        </button>
+                        <button class="tab-btn w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1 transition-all text-gray-500 hover:text-gray-300 hover:bg-gray-800/30" data-tab="calc">
+                            <span class="text-lg">🧮</span>
+                            <span class="text-[10px] font-medium">Calc</span>
+                        </button>
+                        <button class="tab-btn w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1 transition-all text-gray-500 hover:text-gray-300 hover:bg-gray-800/30" data-tab="settings">
+                            <span class="text-lg">⚙️</span>
+                            <span class="text-[10px] font-medium">Settings</span>
+                        </button>
+                    </nav>
+                    
+                    <main class="flex-1 p-8">
+                        <h1 class="text-2xl font-bold text-white mb-2">
+                            🎲 Dice
+                        </h1>
+                        <p class="text-gray-500">Standard dice simulator</p>
+                    </main>
+                </div>
+            </div>
+            <p class="text-gray-600 text-sm mt-3">For complex configs, more space for content</p>
+        </section>
+
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <!-- OPTION 4: Floating Bottom Bar -->
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <section class="mb-16">
+            <h2 class="text-xl font-semibold text-white mb-6">4. Floating Bottom Bar</h2>
+            
+            <div class="bg-gray-950 rounded-2xl border border-gray-800/50 overflow-hidden h-[300px] relative">
+                <div class="p-8">
+                    <h1 class="text-xl font-bold text-white">App Content Area</h1>
+                </div>
+                
+                <nav class="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-1 p-2 bg-gray-900/90 backdrop-blur-xl rounded-2xl shadow-2xl border border-gray-800" id="tabs-bottom">
+                    <button class="tab-btn px-4 py-3 rounded-xl flex flex-col items-center gap-0.5 min-w-[3.5rem] bg-white text-gray-950" data-tab="dice">
+                        <span class="text-lg">🎲</span>
+                        <span class="text-[10px] font-medium">Dice</span>
+                    </button>
+                    <button class="tab-btn px-4 py-3 rounded-xl flex flex-col items-center gap-0.5 min-w-[3.5rem] text-gray-400 hover:text-gray-200" data-tab="fusion">
+                        <span class="text-lg">💎</span>
+                        <span class="text-[10px] font-medium">Fusion</span>
+                    </button>
+                    <button class="tab-btn px-4 py-3 rounded-xl flex flex-col items-center gap-0.5 min-w-[3.5rem] text-gray-400 hover:text-gray-200" data-tab="monitor">
+                        <span class="text-lg">📊</span>
+                        <span class="text-[10px] font-medium">Monitor</span>
+                    </button>
+                    <button class="tab-btn px-4 py-3 rounded-xl flex flex-col items-center gap-0.5 min-w-[3.5rem] text-gray-400 hover:text-gray-200" data-tab="calc">
+                        <span class="text-lg">🧮</span>
+                        <span class="text-[10px] font-medium">Calc</span>
+                    </button>
+                    <button class="tab-btn px-4 py-3 rounded-xl flex flex-col items-center gap-0.5 min-w-[3.5rem] text-gray-400 hover:text-gray-200" data-tab="settings">
+                        <span class="text-lg">⚙️</span>
+                        <span class="text-[10px] font-medium">Settings</span>
+                    </button>
+                </nav>
+            </div>
+            <p class="text-gray-600 text-sm mt-3">Mobile-friendly, always accessible</p>
+        </section>
+
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <!-- OPTION 5: Card Style -->
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <section class="mb-16">
+            <h2 class="text-xl font-semibold text-white mb-6">5. Card Style</h2>
+            
+            <div class="bg-gray-950 p-8 rounded-2xl border border-gray-800/50">
+                <nav class="flex gap-3 overflow-x-auto pb-4 scrollbar-hide" id="tabs-card">
+                    <button class="tab-btn flex-shrink-0 p-4 rounded-2xl text-left min-w-[140px] bg-white text-gray-950 shadow-lg scale-105" data-tab="dice">
+                        <span class="text-2xl block mb-2">🎲</span>
+                        <span class="font-semibold block">Dice</span>
+                        <span class="text-xs mt-1 block text-gray-600">Standard dice sim</span>
+                    </button>
+                    <button class="tab-btn flex-shrink-0 p-4 rounded-2xl text-left min-w-[140px] bg-gray-900 text-gray-400 hover:bg-gray-800" data-tab="fusion">
+                        <span class="text-2xl block mb-2">💎</span>
+                        <span class="font-semibold block text-gray-300">Fusion</span>
+                        <span class="text-xs mt-1 block text-gray-600">Advanced bot</span>
+                    </button>
+                    <button class="tab-btn flex-shrink-0 p-4 rounded-2xl text-left min-w-[140px] bg-gray-900 text-gray-400 hover:bg-gray-800" data-tab="monitor">
+                        <span class="text-2xl block mb-2">📊</span>
+                        <span class="font-semibold block text-gray-300">Monitor</span>
+                        <span class="text-xs mt-1 block text-gray-600">Live results</span>
+                    </button>
+                    <button class="tab-btn flex-shrink-0 p-4 rounded-2xl text-left min-w-[140px] bg-gray-900 text-gray-400 hover:bg-gray-800" data-tab="calc">
+                        <span class="text-2xl block mb-2">🧮</span>
+                        <span class="font-semibold block text-gray-300">Calc</span>
+                        <span class="text-xs mt-1 block text-gray-600">Risk calculator</span>
+                    </button>
+                    <button class="tab-btn flex-shrink-0 p-4 rounded-2xl text-left min-w-[140px] bg-gray-900 text-gray-400 hover:bg-gray-800" data-tab="settings">
+                        <span class="text-2xl block mb-2">⚙️</span>
+                        <span class="font-semibold block text-gray-300">Settings</span>
+                        <span class="text-xs mt-1 block text-gray-600">Config & API</span>
+                    </button>
+                </nav>
+            </div>
+            <p class="text-gray-600 text-sm mt-3">Card style with descriptions, more visual weight</p>
+        </section>
+
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <!-- COMPARISON -->
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <section class="mt-20 p-8 bg-gray-900/50 rounded-2xl border border-gray-800/50">
+            <h2 class="text-2xl font-bold text-white mb-6">📊 Design Comparison</h2>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 text-sm">
+                <div class="space-y-2">
+                    <h3 class="font-semibold text-white">1. Minimal Pill</h3>
+                    <ul class="space-y-1 text-gray-400">
+                        <li>✅ Most compact</li>
+                        <li>✅ Cleanest look</li>
+                        <li>✅ High contrast active</li>
+                        <li>⚠️ Less description space</li>
+                    </ul>
+                </div>
+                <div class="space-y-2">
+                    <h3 class="font-semibold text-white">2. Underline</h3>
+                    <ul class="space-y-1 text-gray-400">
+                        <li>✅ Traditional familiar</li>
+                        <li>✅ Takes less height</li>
+                        <li>⚠️ Less visual impact</li>
+                    </ul>
+                </div>
+                <div class="space-y-2">
+                    <h3 class="font-semibold text-white">3. Sidebar</h3>
+                    <ul class="space-y-1 text-gray-400">
+                        <li>✅ Maximum content space</li>
+                        <li>✅ Good for complex configs</li>
+                        <li>⚠️ Reduces horizontal space</li>
+                    </ul>
+                </div>
+                <div class="space-y-2">
+                    <h3 class="font-semibold text-white">4. Floating Bottom</h3>
+                    <ul class="space-y-1 text-gray-400">
+                        <li>✅ Mobile-optimized</li>
+                        <li>✅ Thumb-friendly</li>
+                        <li>⚠️ Blocks bottom content</li>
+                    </ul>
+                </div>
+                <div class="space-y-2">
+                    <h3 class="font-semibold text-white">5. Card</h3>
+                    <ul class="space-y-1 text-gray-400">
+                        <li>✅ Most information</li>
+                        <li>✅ Easy to scan</li>
+                        <li>⚠️ Takes more space</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- ═════════════════════════════════════════════════════════════════ -->
+    <!-- INTERACTIVE SCRIPTS -->
+    <!-- ═════════════════════════════════════════════════════════════════ -->
+    <script>
+        const TAB_DATA = {
+            dice: { icon: '🎲', label: 'Dice', desc: 'Standard dice simulator' },
+            fusion: { icon: '💎', label: 'Fusion', desc: 'Advanced bot engine' },
+            monitor: { icon: '📊', label: 'Monitor', desc: 'Live results & charts' },
+            calc: { icon: '🧮', label: 'Calc', desc: 'Risk calculator' },
+            settings: { icon: '⚙️', label: 'Settings', desc: 'Config & API keys' },
+        };
+
+        function setupTabs(containerId, activeClass, inactiveClass) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            
+            const buttons = container.querySelectorAll('.tab-btn');
+            
+            buttons.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const tab = btn.dataset.tab;
+                    
+                    // Update all buttons
+                    buttons.forEach(b => {
+                        if (b.dataset.tab === tab) {
+                            b.className = b.className.replace(inactiveClass, activeClass);
+                            // Add active indicator for underline
+                            if (containerId === 'tabs-underline') {
+                                const indicator = b.querySelector('.absolute');
+                                if (indicator) indicator.style.display = 'block';
+                            }
+                        } else {
+                            b.className = b.className.split(' ').map(c => 
+                                c.includes(inactiveClass.split(' ')[0]) ? c : 
+                                c.includes(activeClass.split(' ')[0]) ? inactiveClass : c
+                            ).join(' ').replace(activeClass, inactiveClass);
+                            
+                            if (containerId === 'tabs-underline') {
+                                const indicator = b.querySelector('.absolute');
+                                if (indicator) indicator.style.display = 'none';
+                            }
+                        }
+                    });
+                    
+                    // Update description for pill tabs
+                    if (containerId === 'tabs-pill') {
+                        const data = TAB_DATA[tab];
+                        document.getElementById('desc-pill').innerHTML = 
+                            `<span class="text-white font-medium">${data.label}</span> — ${data.desc}`;
+                    }
+                });
+            });
+        }
+
+        // Setup all tab groups
+        setupTabs('tabs-pill', 
+            'bg-white text-gray-950 shadow-lg', 
+            'text-gray-400 hover:text-gray-200 hover:bg-gray-800/50');
+        
+        setupTabs('tabs-underline',
+            'text-white',
+            'text-gray-500 hover:text-gray-300');
+            
+        setupTabs('tabs-sidebar',
+            'bg-white text-gray-950',
+            'text-gray-500 hover:text-gray-300 hover:bg-gray-800/30');
+            
+        setupTabs('tabs-bottom',
+            'bg-white text-gray-950',
+            'text-gray-400 hover:text-gray-200');
+            
+        setupTabs('tabs-card',
+            'bg-white text-gray-950 shadow-lg scale-105',
+            'bg-gray-900 text-gray-400 hover:bg-gray-800');
+    </script>
+
+</body>
+</html>

@@ -1,143 +1,152 @@
 # 🔴 Fusion Live API Integration
 
-## Overview
-Added real-money betting capability to the Fusion Bot dashboard via Stake API.
+Real-money dice betting from the dashboard, via the Stake GraphQL API.
 
-## Changes
+> ⚠️ **This places real bets with real money.** Default behaviour everywhere else
+> in this repo is simulation. Only the "🚀 Run Live" button (after an explicit
+> confirm dialog) reaches the live endpoints.
 
-### Backend (Lambda)
-**File:** `backend/lambda_functions/dice_simulator.py`
+## Architecture
 
-#### New Endpoints
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/fusion/live/status` | POST | Check API connection & balance |
-| `/api/fusion/live/run` | POST | Run live betting |
-
-#### New Components
-- **`StakeClient`** class - Minimal Stake API client
-  - `test_connection()` - Verify API key & connectivity
-  - `get_currency_balance()` - Get available balance
-  - `place_dice_bet()` - Place real dice bet
-
-#### Safety Features
-- API key validation
-- Balance check before betting
-- Maximum 5 rounds for demo safety
-- Error handling for all API calls
-
-### Frontend (React)
-**File:** `frontend/src/components/FusionPanel.tsx`
-
-#### Live API Section
-- 🔴 **API Key Input** - Secure password field
-- 🔌 **Currency Selector** - TRX, USDT, BTC, ETH, LTC, DOGE
-- ✅ **Check Connection Button** - Verify API & balance
-- 🚀 **Run Live Button** - Execute real bets
-
-#### UI Features
-- Connection status display
-- Real-time balance & latency
-- Live run results summary
-- Warning confirmation dialog
-
-## Usage
-
-### 1. Check Connection
-```typescript
-POST /api/fusion/live/status
-{
-  "apiKey": "your-api-key",
-  "currency": "trx"
-}
+```
+FusionPanel (React)  --POST /api/...-->  Vite proxy :3000  -->  live_api.py :7374  -->  lib/stake_api.py  -->  stake.bz
 ```
 
-Response:
-```json
-{
-  "ok": true,
-  "connected": true,
-  "balance": 123.45678900,
-  "currency": "TRX",
-  "latency": 250
-}
-```
+| Piece | File | Notes |
+|-------|------|-------|
+| Backend | `dice-dashboard/backend/live_api.py` | FastAPI, binds `127.0.0.1:7374` (`DASHBOARD_API_PORT` overrides) |
+| Stake client | `lib/stake_api.py` | Shared with `bin/fusion_native.py` — one implementation |
+| Frontend UI | `frontend/src/components/FusionPanel.tsx` | Group **🔴 Live** |
+| Proxy | `frontend/vite.config.ts` | `/api` → `http://127.0.0.1:7374` |
+| Config | `frontend/src/lib/fusion.ts` | `currency` + `baseUrl` only (non-secret) |
 
-### 2. Run Live Bets
-```typescript
-POST /api/fusion/live/run
-{
-  "apiKey": "your-api-key",
-  "currency": "trx",
-  "mode": 1,
-  "rounds": 5
-}
-```
+The API key is **never persisted**: it lives in React component state, is sent
+per request, and is dropped when the page reloads.
 
-Response:
-```json
-{
-  "ok": true,
-  "live": true,
-  "mode": 1,
-  "rounds": 5,
-  "start_balance": 123.45678900,
-  "final_balance": 124.12345678,
-  "net_pnl": 0.66666778,
-  "wins": 3,
-  "losses": 2,
-  "total_wagered": 5.0,
-  "currency": "TRX"
-}
-```
+## Running it
 
-## Safety Warnings
-
-⚠️ **LIVE MODE USES REAL MONEY** ⚠️
-
-1. **Always test with small amounts first**
-2. **Check balance before running**
-3. **API key is masked in UI**
-4. **Maximum 5 rounds for demo safety**
-5. **Stop immediately if errors occur**
-
-## Deployment
-
-### Local Development
 ```bash
-# Start frontend
-cd dice-dashboard/frontend
-npm run dev
+# 1. Backend dependencies (once)
+cd dice-dashboard/backend
+pip install -r requirements.txt
 
-# Test backend locally
-cd dice-dashboard/backend/lambda_functions
-python dice_simulator.py
+# 2. Start the backend
+python live_api.py          # http://127.0.0.1:7374
+
+# 3. Start the frontend (separate terminal)
+cd dice-dashboard/frontend
+npm run dev                 # http://localhost:3000
 ```
 
-### AWS Deployment
-1. Deploy Lambda function
-2. Configure API Gateway routes
-3. Set environment variables (optional)
-4. Update frontend API endpoints
+Then open the dashboard → tab 💎 → group 🔴 Live.
 
-## Next Steps
+> If the browser reports an empty response / HTTP 404 from `/api/...`, a second
+> Vite instance is probably holding port 3000 on another interface without the
+> proxy. Check `netstat -ano | findstr :3000` and keep only one dev server.
 
-- [ ] Add WebSocket for real-time updates
-- [ ] Implement full fusion strategy logic
-- [ ] Add session persistence
-- [ ] Create betting history logs
-- [ ] Add profit/loss analytics
+## Endpoints
 
-## Testing Checklist
+### `GET /api/health`
+```json
+{ "status": "ok", "service": "dice-dashboard-live-api" }
+```
 
-- ✅ Backend syntax check passed
-- ✅ Frontend build succeeded
-- ✅ TypeScript compilation passed
-- [ ] Manual browser testing
-- [ ] API connection test
-- [ ] Live run test with test account
+### `POST /api/fusion/live/status`
 
----
+Request:
+```json
+{ "apiKey": "...", "currency": "usdt", "baseUrl": "https://stake.bz" }
+```
 
-**Created:** 2026-11-30
-**Status:** ✅ Ready for testing
+Response (success):
+```json
+{
+  "ok": true,
+  "balance": 0.00293748,
+  "latency": 356,
+  "currency": "usdt",
+  "message": "Connected to https://stake.bz"
+}
+```
+
+Response (failure): `{ "ok": false, "error": "Auth error: ..." }`
+
+### `POST /api/fusion/live/run`
+
+Request — every field except `apiKey` is optional:
+```json
+{
+  "apiKey": "...",
+  "currency": "usdt",
+  "baseUrl": "https://stake.bz",
+  "mode": 2,
+  "rounds": 10,
+  "baseBet": 0.0001,
+  "chance": 50,
+  "lossMul": 1.006,
+  "stopProfit": 0.5,
+  "stopLoss": 0
+}
+```
+
+Response:
+```json
+{
+  "ok": true,
+  "currency": "usdt",
+  "rounds": 10,
+  "wins": 6,
+  "losses": 4,
+  "net_pnl": 0.00012,
+  "start_balance": 0.00293748,
+  "final_balance": 0.00305748,
+  "total_wagered": 0.0011,
+  "max_loss_streak": 2,
+  "rolls": [ { "round": 1, "bet": 0.0001, "chance": 50, "roll": 71.4, "won": true, "pnl": 0.0001, "balance": 0.00303748 } ]
+}
+```
+
+Failure: `{ "ok": false, "error": "Bet error: ...", "error_type": "..." }`
+
+`rolls` is truncated to the first 20 entries in the response.
+
+## Safety limits (server-side, not just UI)
+
+| Limit | Value |
+|-------|-------|
+| Rounds per call | clamped to `1..50` |
+| Bet size | clamped to the currency minimum from `STAKE_MIN_BETS` |
+| Chance | clamped to `0.01..98` |
+| Stop profit / loss | percentage of starting balance; loss disabled by default |
+| Balance | bet is clamped to available balance; loop stops below the minimum bet |
+| Bind address | `127.0.0.1` only — never exposed to the LAN |
+
+## Failure you will hit with an empty account
+
+```
+Live run failed: Bet error: Stake API GraphQL error: Amount too small.
+```
+
+That means the currency balance is below `STAKE_MIN_BETS` for that currency
+(e.g. POL minimum is `0.01`). The wiring is fine — the account needs funds.
+
+## Tests
+
+```bash
+# engine math (no network)
+node dice-dashboard/tests/test-fusion-vault.mjs
+node dice-dashboard/tests/test-fusion-auto-calc.mjs
+
+# live endpoints, without a browser
+curl -s -X POST http://127.0.0.1:7374/api/fusion/live/status \
+  -H "Content-Type: application/json" \
+  -d '{"apiKey":"'$STAKE_API_KEY'","currency":"usdt","baseUrl":"https://stake.bz"}'
+```
+
+Results of the last manual pass are in `TEST_REPORT.md`.
+
+## Known gaps
+
+- `mode` is accepted but the backend loop is always the martingale/profit loop;
+  Mode 1 wager-and-recover is not wired to the live path yet.
+- No session persistence or bet history — `rolls` is in-memory only.
