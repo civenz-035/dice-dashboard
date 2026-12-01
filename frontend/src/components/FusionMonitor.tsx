@@ -52,13 +52,33 @@ type LiveMeta = {
 let liveRollId = 0
 
 /**
- * The live API only exists next to the local backend (Vite proxies /api to
- * 127.0.0.1:7374). When the dashboard is hosted, LIVE is unavailable — this
- * keeps the UI honest instead of failing with a 404.
+ * LIVE needs the FastAPI backend behind /api. Probe /api/health so the UI can
+ * enable LIVE where a backend exists (localhost, or a Lightsail box that serves
+ * this build) and explain itself where it does not (static hosting) instead of
+ * failing with a 404.
  */
-const IS_LOCAL_HOST =
-  typeof window !== 'undefined' &&
-  /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/.test(window.location.hostname)
+const useApiReady = () => {
+  const [apiReady, setApiReady] = useState(false)
+  useEffect(() => {
+    let alive = true
+    const check = () => {
+      fetch('/api/health', { cache: 'no-store' })
+        .then((res) => {
+          if (alive) setApiReady(res.ok)
+        })
+        .catch(() => {
+          if (alive) setApiReady(false)
+        })
+    }
+    check()
+    const id = window.setInterval(check, 30000)
+    return () => {
+      alive = false
+      window.clearInterval(id)
+    }
+  }, [])
+  return apiReady
+}
 
 /** Build a display state from the rolls returned by the live API. */
 const buildLiveState = (cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]): FusionState => {
@@ -123,6 +143,7 @@ const FusionMonitor = () => {
   const [visibility, setVisibility] = useState<MetricVisibility>(() => loadMetricVisibility())
 
   // Live API state — the key lives in memory only, never in storage.
+  const apiReady = useApiReady()
   const [apiKey, setApiKey] = useState('')
   const [liveStatus, setLiveStatus] = useState<LiveStatus>(null)
   const [checking, setChecking] = useState(false)
@@ -311,8 +332,8 @@ const FusionMonitor = () => {
   }, [])
 
   const runLive = async () => {
-    if (!IS_LOCAL_HOST) {
-      setLiveError('LIVE ใช้ได้เฉพาะเครื่องที่รัน backend (localhost) — เว็บที่ host อยู่เป็นโหมดจำลอง')
+    if (!apiReady) {
+      setLiveError('LIVE ต้องต่อกับ backend (FastAPI) แต่เว็บนี้ไม่พบ /api/health — ใช้โหมดจำลอง (SIM) ได้เต็มที่')
       return
     }
     if (!apiKey.trim()) {
@@ -607,7 +628,7 @@ const FusionMonitor = () => {
 
           <button
             onClick={() => (mode === 'live' ? void runLive() : startSim())}
-            disabled={runningLive || status === 'replaying' || (mode === 'live' && !IS_LOCAL_HOST)}
+            disabled={runningLive || status === 'replaying' || (mode === 'live' && !apiReady)}
             className={`px-3 py-1 rounded-full text-[11px] font-bold transition-colors disabled:opacity-40 ${
               mode === 'live'
                 ? 'bg-red-500 text-white hover:bg-red-400'
@@ -673,9 +694,9 @@ const FusionMonitor = () => {
         {mode === 'live' && (
           <div className="bg-gray-900/50 border border-gray-800 rounded-xl p-2.5 flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-bold text-red-400">🔴 LIVE API</span>
-            {!IS_LOCAL_HOST && (
+            {!apiReady && (
               <span className="text-[10px] text-amber-300 basis-full">
-                เว็บนี้อยู่บน cloud — LIVE ใช้ได้เฉพาะเครื่องที่รัน backend (localhost) เท่านั้น
+                ไม่พบ backend (/api/health) — LIVE ต้องต่อ FastAPI จึงปิดปุ่มไว้
                 โหมดจำลอง (SIM) ใช้ได้เต็มที่
               </span>
             )}
@@ -851,7 +872,7 @@ const FusionMonitor = () => {
                     </button>
                     <button
                       onClick={() => (mode === 'live' ? void runLive() : startSim())}
-                      disabled={runningLive || status === 'replaying' || (mode === 'live' && !IS_LOCAL_HOST)}
+                      disabled={runningLive || status === 'replaying' || (mode === 'live' && !apiReady)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-40 ${
                         mode === 'live'
                           ? 'bg-red-500 text-white hover:bg-red-400'

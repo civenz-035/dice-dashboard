@@ -103,12 +103,21 @@ The dashboard is live at **<https://master.dch8ar6k6umqb.amplifyapp.com>**
 - Cost: static hosting on the Amplify free tier (1000 build minutes, 5 GB
   storage, 15 GB served per month) — effectively $0 for personal use.
 - **SIM works everywhere** — all engine math runs in the browser.
-- **LIVE does not** — it needs the local FastAPI backend and your Stake key. On
-  the hosted site the LIVE tab says so and disables Run Live. Keep real betting
-  on localhost.
+- **LIVE needs a backend.** The UI probes `/api/health`; with no backend the
+  LIVE tab explains that and disables Run Live. Use the Lightsail box below (or
+  localhost) for real betting.
 - Manual redeploy:
   `aws amplify start-job --app-id dch8ar6k6umqb --branch-name master --job-type RELEASE --region ap-southeast-2`
 - Build log: AWS console → Amplify → `dice-lab` → `master` → Build history.
+
+### Full app + LIVE (AWS Lightsail)
+
+**<https://54-206-224-8.sslip.io>** — Lightsail `micro` in `ap-southeast-2`
+serves the built frontend *and* the FastAPI live API from one HTTPS origin, so
+LIVE works from a phone. Basic-auth protected (`joe` + password in
+`/etc/dice-lab/credentials` on the box), ~$7/month covered by AWS credits.
+
+Redeploy / rotate password / teardown: [`docs/DEPLOY_LIGHTSAIL.md`](docs/DEPLOY_LIGHTSAIL.md).
 
 ## Troubleshooting
 
