@@ -488,6 +488,7 @@ const FusionMonitor = () => {
     })
     .join(' ')
   const startY = 100 - ((baseline - minEq) / span) * 100
+  const nowY = Math.max(0, Math.min(100, 100 - ((equityTotal - minEq) / span) * 100))
   const lineColor = pnl >= 0 ? '#34d399' : '#f87171'
   const areaColor = pnl >= 0 ? 'rgba(52,211,153,0.12)' : 'rgba(248,113,113,0.12)'
 
@@ -791,19 +792,76 @@ const FusionMonitor = () => {
                 : 'lg:col-span-3 bg-gray-900/50 border border-gray-800 rounded-2xl p-3 min-h-[240px]'
             }`}
           >
-            <div className="flex items-center justify-between gap-2 mb-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[10px] uppercase tracking-wider text-gray-500 truncate">
-                  Equity (balance + vault)
-                </span>
-                <span className="text-[10px] font-mono text-gray-600 shrink-0">
-                  {fmtMoney(minEq)} — {fmtMoney(maxEq)}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {expanded && (
-                  <span className="text-[10px] font-mono text-gray-500">{state.round} rounds</span>
+            <div className="flex items-center justify-between gap-2 mb-2 shrink-0 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                {expanded ? (
+                  <>
+                    <span
+                      className={`font-mono font-black leading-none ${balanceTone}`}
+                      style={{ fontSize: 'clamp(1.5rem, 5vw, 2.6rem)' }}
+                    >
+                      {fmtMoney(state.balance)}
+                    </span>
+                    <span className="text-[10px] uppercase tracking-wider text-gray-500">{currency}</span>
+                    <span className={`text-xs font-mono ${pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                      {pnl >= 0 ? '+' : '-'}
+                      {fmtMoney(Math.abs(pnl))} ({pnlPct >= 0 ? '+' : ''}
+                      {pnlPct.toFixed(2)}%)
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[10px] uppercase tracking-wider text-gray-500 truncate">
+                      Equity (balance + vault)
+                    </span>
+                    <span className="text-[10px] font-mono text-gray-600 shrink-0">
+                      {fmtMoney(minEq)} — {fmtMoney(maxEq)}
+                    </span>
+                  </>
                 )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {expanded && (
+                  <>
+                    <button
+                      onClick={status === 'running' ? pause : resume}
+                      disabled={mode !== 'sim' || status === 'stopped' || status === 'finished'}
+                      className="px-2 py-1 rounded-lg text-[11px] bg-gray-900 border border-gray-800 text-gray-300 hover:bg-gray-800 disabled:opacity-35 transition-colors"
+                    >
+                      {status === 'running' ? '⏸' : '▶'}
+                    </button>
+                    <button
+                      onClick={() => (mode === 'live' ? void runLive() : startSim())}
+                      disabled={runningLive || status === 'replaying'}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-40 ${
+                        mode === 'live'
+                          ? 'bg-red-500 text-white hover:bg-red-400'
+                          : 'bg-white text-gray-900 hover:bg-gray-100'
+                      }`}
+                    >
+                      🚀 {mode === 'live' ? (runningLive ? '…' : 'Live') : status === 'stopped' ? 'Run' : 'Restart'}
+                    </button>
+                    <button
+                      onClick={stop}
+                      disabled={status === 'stopped' || status === 'finished'}
+                      className="px-2 py-1 rounded-lg text-[11px] bg-gray-900 border border-gray-800 text-gray-300 hover:bg-gray-800 disabled:opacity-35 transition-colors"
+                    >
+                      ⏹
+                    </button>
+                    <button
+                      onClick={toggleStopOnHit}
+                      className={`px-2 py-1 rounded-lg text-[11px] border transition-colors ${
+                        stopOnHit
+                          ? 'border-amber-400/60 bg-amber-400/20 text-amber-300'
+                          : 'border-gray-800 bg-gray-900 text-gray-300 hover:bg-gray-800'
+                      }`}
+                      title="Stop on Hit"
+                    >
+                      🎯
+                    </button>
+                  </>
+                )}
+                <span className="text-[10px] font-mono text-gray-500">{state.round} rounds</span>
                 <button
                   onClick={toggleFullscreen}
                   className="px-2 py-1 rounded-lg text-[11px] bg-gray-900 border border-gray-800 text-gray-400 hover:text-white hover:bg-gray-800 transition-colors"
@@ -843,6 +901,34 @@ const FusionMonitor = () => {
                   </>
                 )}
               </svg>
+              {equity.length > 1 && (
+                <>
+                  <div
+                    className="absolute inset-x-0 border-t border-dashed pointer-events-none"
+                    style={{ top: `${nowY}%`, borderColor: lineColor, opacity: 0.45 }}
+                  />
+                  <div
+                    className="absolute right-1.5 -translate-y-1/2 pointer-events-none"
+                    style={{ top: `${nowY}%` }}
+                  >
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-gray-950/90 border ${
+                        pnl >= 0
+                          ? 'border-green-500/50 text-green-400'
+                          : 'border-red-500/50 text-red-400'
+                      }`}
+                    >
+                      {fmtMoney(equityTotal)}
+                    </span>
+                  </div>
+                  <div className="absolute left-1.5 top-1.5 pointer-events-none text-[9px] font-mono text-gray-500 bg-gray-950/70 px-1 rounded">
+                    {fmtMoney(maxEq)}
+                  </div>
+                  <div className="absolute left-1.5 bottom-1.5 pointer-events-none text-[9px] font-mono text-gray-500 bg-gray-950/70 px-1 rounded">
+                    {fmtMoney(minEq)}
+                  </div>
+                </>
+              )}
               {equity.length <= 1 && (
                 <div className="absolute inset-0 grid place-items-center text-[11px] text-gray-600 px-4 text-center">
                   {mode === 'live'
