@@ -51,6 +51,15 @@ type LiveMeta = {
 
 let liveRollId = 0
 
+/**
+ * The live API only exists next to the local backend (Vite proxies /api to
+ * 127.0.0.1:7374). When the dashboard is hosted, LIVE is unavailable — this
+ * keeps the UI honest instead of failing with a 404.
+ */
+const IS_LOCAL_HOST =
+  typeof window !== 'undefined' &&
+  /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/.test(window.location.hostname)
+
 /** Build a display state from the rolls returned by the live API. */
 const buildLiveState = (cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]): FusionState => {
   const start = meta.startBalance
@@ -302,6 +311,10 @@ const FusionMonitor = () => {
   }, [])
 
   const runLive = async () => {
+    if (!IS_LOCAL_HOST) {
+      setLiveError('LIVE ใช้ได้เฉพาะเครื่องที่รัน backend (localhost) — เว็บที่ host อยู่เป็นโหมดจำลอง')
+      return
+    }
     if (!apiKey.trim()) {
       setLiveStatus({ error: 'Enter your Stake API key' })
       return
@@ -594,7 +607,7 @@ const FusionMonitor = () => {
 
           <button
             onClick={() => (mode === 'live' ? void runLive() : startSim())}
-            disabled={runningLive || status === 'replaying'}
+            disabled={runningLive || status === 'replaying' || (mode === 'live' && !IS_LOCAL_HOST)}
             className={`px-3 py-1 rounded-full text-[11px] font-bold transition-colors disabled:opacity-40 ${
               mode === 'live'
                 ? 'bg-red-500 text-white hover:bg-red-400'
@@ -660,6 +673,12 @@ const FusionMonitor = () => {
         {mode === 'live' && (
           <div className="bg-gray-900/50 border border-gray-800 rounded-xl p-2.5 flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-bold text-red-400">🔴 LIVE API</span>
+            {!IS_LOCAL_HOST && (
+              <span className="text-[10px] text-amber-300 basis-full">
+                เว็บนี้อยู่บน cloud — LIVE ใช้ได้เฉพาะเครื่องที่รัน backend (localhost) เท่านั้น
+                โหมดจำลอง (SIM) ใช้ได้เต็มที่
+              </span>
+            )}
             <input
               type="password"
               placeholder="Stake API key (memory only)"
@@ -832,7 +851,7 @@ const FusionMonitor = () => {
                     </button>
                     <button
                       onClick={() => (mode === 'live' ? void runLive() : startSim())}
-                      disabled={runningLive || status === 'replaying'}
+                      disabled={runningLive || status === 'replaying' || (mode === 'live' && !IS_LOCAL_HOST)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-40 ${
                         mode === 'live'
                           ? 'bg-red-500 text-white hover:bg-red-400'
