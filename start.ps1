@@ -174,11 +174,24 @@ try {
       Write-Ok "live API ready (PID $($backendProc.Id))"
 
       # Watchdog: if this launcher dies for any reason (Ctrl+C, closed window,
-      # crash) the hidden backend would survive on its own, so a helper process
-      # stops it as soon as the launcher is gone.
-      $watchdog = 'while (Get-Process -Id {0} -ErrorAction SilentlyContinue) {{ Start-Sleep -Seconds 2 }}; & taskkill /PID {1} /T /F *> $null' -f $PID, $backendProc.Id
-      Start-Process -FilePath 'powershell' `
-        -ArgumentList @('-NoProfile', '-WindowStyle', 'Hidden', '-Command', $watchdog) `
+      # hard kill) the hidden backend would survive on its own. A tiny python
+      # helper (~10 MB, idle CPU) waits for the launcher to exit, then stops
+      # the backend so port 7374 is never left busy.
+      $watchScript = Join-Path $LogDir 'watchdog.py'
+      @'
+import ctypes, subprocess, sys
+
+parent, backend = int(sys.argv[1]), int(sys.argv[2])
+SYNCHRONIZE = 0x00100000
+handle = ctypes.windll.kernel32.OpenProcess(SYNCHRONIZE, False, parent)
+if not handle:
+    sys.exit(0)
+ctypes.windll.kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
+subprocess.run(["taskkill", "/PID", str(backend), "/T", "/F"], capture_output=True)
+'@ | Set-Content -Path $watchScript -Encoding ASCII
+
+      Start-Process -FilePath $py.Exe `
+        -ArgumentList (@($py.Prefix) + @($watchScript, "$PID", "$($backendProc.Id)")) `
         -WindowStyle Hidden | Out-Null
     } else {
       Write-Warn2 "live API did not answer within 25s - see $errLog"
