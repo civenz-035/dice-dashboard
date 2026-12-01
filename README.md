@@ -32,6 +32,36 @@ actually uses today.
 
 Prerequisites: Node.js 18+, Python 3.9+.
 
+### One command (recommended)
+
+```bash
+cd dice-dashboard
+
+./start.sh          # Linux / WSL / macOS
+start.bat           # Windows (double-click, or run from a terminal)
+```
+
+The launcher:
+
+1. checks Node.js and Python
+2. installs `frontend/node_modules` and the backend requirements on first run
+3. frees ports 3000 / 7374 if a previous run is still holding them — it only
+   takes a port back from `node` / `python`, anything else aborts with a message
+4. starts the live API in the background (log in
+   `%TEMP%\dice-dashboard\live-api.log`, or `$TMPDIR/dice-dashboard/`)
+5. starts Vite and opens <http://localhost:3000>
+
+Ctrl+C stops the frontend and the backend together. If the backend does not
+come up, the launcher prints the tail of its log and continues in
+simulation-only mode.
+
+| Windows | Linux / macOS | Effect |
+|---------|---------------|--------|
+| `start.bat -Sim` | `./start.sh --sim` | frontend only, no live-bet backend |
+| `start.bat -NoOpen` | `./start.sh --no-open` | don't open the browser |
+
+### Manual (two terminals)
+
 ```bash
 # Frontend
 cd frontend
@@ -51,10 +81,33 @@ the 🔴 Live group to work. Simulation features work with the frontend alone.
 npm run build          # production build (also runs tsc)
 ```
 
+### Another machine
+
+1. Clone the **whole** repo — the dashboard needs the parent repo for
+   `lib/stake_api.py` and `config/`, not just `dice-dashboard/`.
+2. Install Node.js 18+ and Python 3.9+.
+3. Run the launcher; dependencies install themselves.
+4. Config tab values live in the browser (`localStorage`), not in git. Set them
+   again, or copy `dice-lab-fusion-config` / `dice-lab-fusion-metrics` from the
+   old machine's DevTools (F12 → Console).
+5. The Stake API key is never stored: paste it into the LIVE bar each session.
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---------|-----|
+| `404` from `/api/...` | a second Vite instance is on port 3000 without the proxy — `netstat -ano \| findstr :3000`, kill the extra PID (or just re-run the launcher) |
+| Port 7374 stuck | `netstat -ano \| findstr :7374` then `taskkill /PID <pid> /F` |
+| `Amount too small` in LIVE | balance is under the currency minimum (POL 0.01, USDT 0.0001) |
+| Live bar never connects | backend not running — `cd backend && python live_api.py` |
+
 ## Project Structure
 
 ```
 dice-dashboard/
+├── start.ps1           # one-command launcher (Windows)
+├── start.bat           # double-click wrapper for start.ps1
+├── start.sh            # one-command launcher (Linux / WSL / macOS)
 ├── frontend/           # React app
 │   └── src/lib/fusion.ts   # config SSOT + engine math
 ├── backend/

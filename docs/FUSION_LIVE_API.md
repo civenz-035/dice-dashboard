@@ -25,6 +25,17 @@ per request, and is dropped when the page reloads.
 
 ## Running it
 
+Easiest — one command starts both sides (installs deps, frees stuck ports,
+opens the browser, Ctrl+C stops everything):
+
+```bash
+cd dice-dashboard
+start.bat                   # Windows (or ./start.sh on Linux/WSL/macOS)
+start.bat -Sim              # frontend only, no real-bet backend
+```
+
+Manual alternative:
+
 ```bash
 # 1. Backend dependencies (once)
 cd dice-dashboard/backend
