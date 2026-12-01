@@ -92,7 +92,25 @@ npm run build          # production build (also runs tsc)
    old machine's DevTools (F12 → Console).
 5. The Stake API key is never stored: paste it into the LIVE bar each session.
 
-### Troubleshooting
+### Hosting (AWS Amplify)
+
+The dashboard is live at **<https://master.dch8ar6k6umqb.amplifyapp.com>**
+(Amplify project `dice-lab`, region `ap-southeast-2`).
+
+- Push to `master` → Amplify rebuilds and redeploys automatically. `amplify.yml`
+  at the repo root is a monorepo spec: it builds only `dice-dashboard/frontend`
+  and publishes `dist/`.
+- Cost: static hosting on the Amplify free tier (1000 build minutes, 5 GB
+  storage, 15 GB served per month) — effectively $0 for personal use.
+- **SIM works everywhere** — all engine math runs in the browser.
+- **LIVE does not** — it needs the local FastAPI backend and your Stake key. On
+  the hosted site the LIVE tab says so and disables Run Live. Keep real betting
+  on localhost.
+- Manual redeploy:
+  `aws amplify start-job --app-id dch8ar6k6umqb --branch-name master --job-type RELEASE --region ap-southeast-2`
+- Build log: AWS console → Amplify → `dice-lab` → `master` → Build history.
+
+## Troubleshooting
 
 | Symptom | Fix |
 |---------|-----|
