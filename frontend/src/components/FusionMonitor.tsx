@@ -274,6 +274,14 @@ const FusionMonitor = () => {
   }
 
   const checkLive = async () => {
+    if (!apiReady) {
+      setLiveStatus({
+        error:
+          'เว็บนี้ไม่มี backend (/api/health) — เปิดผ่าน https://54-206-224-8.sslip.io ' +
+          'หรือรัน launcher ในเครื่องแล้วเข้า http://localhost:3000',
+      })
+      return
+    }
     if (!apiKey.trim()) {
       setLiveStatus({ error: 'Enter your Stake API key' })
       return
@@ -694,6 +702,12 @@ const FusionMonitor = () => {
         {mode === 'live' && (
           <div className="bg-gray-900/50 border border-gray-800 rounded-xl p-2.5 flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-bold text-red-400">🔴 LIVE API</span>
+            <span
+              className={`text-[10px] font-mono ${apiReady ? 'text-green-400' : 'text-amber-300'}`}
+              title={apiReady ? '/api/health OK' : '/api/health ไม่ตอบ'}
+            >
+              {apiReady ? '● backend OK' : '● ไม่พบ backend'}
+            </span>
             {!apiReady && (
               <span className="text-[10px] text-amber-300 basis-full">
                 ไม่พบ backend (/api/health) — LIVE ต้องต่อ FastAPI จึงปิดปุ่มไว้
@@ -709,7 +723,7 @@ const FusionMonitor = () => {
             />
             <button
               onClick={checkLive}
-              disabled={checking || !apiKey.trim()}
+              disabled={checking || !apiKey.trim() || !apiReady}
               className="px-2.5 py-1.5 rounded-lg text-[11px] bg-gray-800 text-white hover:bg-gray-700 disabled:opacity-40 transition-colors"
             >
               {checking ? 'Checking…' : '🔌 Check'}
