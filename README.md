@@ -112,10 +112,15 @@ The dashboard is live at **<https://master.dch8ar6k6umqb.amplifyapp.com>**
 
 ### Full app + LIVE (AWS Lightsail)
 
-**<https://54-206-224-8.sslip.io>** — Lightsail `micro` in `ap-southeast-2`
-serves the built frontend *and* the FastAPI live API from one HTTPS origin, so
-LIVE works from a phone. Basic-auth protected (`joe` + password in
-`/etc/dice-lab/credentials` on the box), ~$7/month covered by AWS credits.
+**<https://16-176-110-229.sslip.io>** — Lightsail `micro` in `ap-southeast-2`
+serves the built frontend *and* the FastAPI live API from one HTTPS origin.
+Basic-auth protected (`joe` + password in `/etc/dice-lab/credentials` on the
+box), ~$7/month covered by AWS credits.
+
+> ⚠️ **LIVE still fails from this box**: Cloudflare on `stake.bz` rejects AWS
+> datacenter IPs with a 403 challenge (any key). Simulations are fine. Real
+> betting has to leave from a residential IP — see the limitation section in
+> [`docs/DEPLOY_LIGHTSAIL.md`](docs/DEPLOY_LIGHTSAIL.md).
 
 Redeploy / rotate password / teardown: [`docs/DEPLOY_LIGHTSAIL.md`](docs/DEPLOY_LIGHTSAIL.md).
 
