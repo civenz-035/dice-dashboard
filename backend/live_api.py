@@ -70,6 +70,7 @@ class RunRequest(BaseModel):
     lossMul: Optional[float] = None
     stopProfit: Optional[float] = None
     stopLoss: Optional[float] = None
+    stopOnHit: bool = False  # stop after the first winning round
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -182,12 +183,14 @@ async def run_live(req: RunRequest) -> dict[str, Any]:
         max_loss_streak = 0
         current_streak = 0
         rolls = []
+        reason: Optional[str] = None
         
         for rnd in range(1, max_rounds + 1):
             # Clamp bet to available balance
             actual_bet = min(bet, balance)
             if actual_bet < min_bet:
                 # Stop: can't meet minimum bet
+                reason = "balance below minimum bet"
                 break
             
             # Place real bet
@@ -225,11 +228,17 @@ async def run_live(req: RunRequest) -> dict[str, Any]:
             
             # Check stop conditions
             net_pnl = balance - start_balance
+            if req.stopOnHit and result["won"]:
+                reason = "stop on hit"
+                break
             if stop_profit > 0 and net_pnl / start_balance >= stop_profit:
+                reason = "profit target hit"
                 break
             if stop_loss > 0 and net_pnl / start_balance <= -stop_loss:
+                reason = "loss limit hit"
                 break
             if balance < min_bet:
+                reason = "balance below minimum bet"
                 break
         
         final_balance = balance
@@ -246,6 +255,7 @@ async def run_live(req: RunRequest) -> dict[str, Any]:
             "final_balance": final_balance,
             "total_wagered": total_wagered,
             "max_loss_streak": max_loss_streak,
+            "reason": reason,
             "rolls": rolls[:20],  # Only first 20 in response
         }
         

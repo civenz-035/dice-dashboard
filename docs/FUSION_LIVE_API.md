@@ -44,6 +44,26 @@ Then open the dashboard → tab 💎 → group 🔴 Live.
 > Vite instance is probably holding port 3000 on another interface without the
 > proxy. Check `netstat -ano | findstr :3000` and keep only one dev server.
 
+## Monitor tab (SIM / LIVE)
+
+The 💎 Fusion Bot monitor has two run modes:
+
+| Mode | What 🚀 Run does | Source of the rounds |
+|------|------------------|----------------------|
+| SIM (default) | runs the engine in the browser | `frontend/src/lib/fusion.ts` |
+| LIVE | `POST /api/fusion/live/run` | real Stake bets, then replayed on screen |
+
+Monitor features:
+
+- **🎯 Stop on Hit** — stops on the first winning round. In LIVE it is also sent
+  to the backend (`stopOnHit`), so the server stops betting immediately.
+- **Display panel** (hamburger, right edge) — presets (Core / Risk / Money /
+  Everything) plus per-metric toggles, persisted in `localStorage`
+  (`dice-lab-fusion-metrics`).
+- **Balance readout** — large, green on profit, red on loss.
+- **⛶ Fullscreen** on the equity chart — expands to the whole viewport with
+  start/peak/drawdown/wins/losses and the recent rolls strip (Esc closes).
+
 ## Endpoints
 
 ### `GET /api/health`
@@ -85,7 +105,8 @@ Request — every field except `apiKey` is optional:
   "chance": 50,
   "lossMul": 1.006,
   "stopProfit": 0.5,
-  "stopLoss": 0
+  "stopLoss": 0,
+  "stopOnHit": false
 }
 ```
 
@@ -102,11 +123,16 @@ Response:
   "final_balance": 0.00305748,
   "total_wagered": 0.0011,
   "max_loss_streak": 2,
+  "reason": null,
   "rolls": [ { "round": 1, "bet": 0.0001, "chance": 50, "roll": 71.4, "won": true, "pnl": 0.0001, "balance": 0.00303748 } ]
 }
 ```
 
 Failure: `{ "ok": false, "error": "Bet error: ...", "error_type": "..." }`
+
+`reason` is `null` when the loop ran all requested rounds, otherwise one of
+`stop on hit`, `profit target hit`, `loss limit hit`, or
+`balance below minimum bet`.
 
 `rolls` is truncated to the first 20 entries in the response.
 
@@ -118,6 +144,7 @@ Failure: `{ "ok": false, "error": "Bet error: ...", "error_type": "..." }`
 | Bet size | clamped to the currency minimum from `STAKE_MIN_BETS` |
 | Chance | clamped to `0.01..98` |
 | Stop profit / loss | percentage of starting balance; loss disabled by default |
+| Stop on hit | `stopOnHit: true` ends the loop on the first winning round |
 | Balance | bet is clamped to available balance; loop stops below the minimum bet |
 | Bind address | `127.0.0.1` only — never exposed to the LAN |
 

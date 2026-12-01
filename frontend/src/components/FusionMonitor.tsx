@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   type FusionConfig,
+  type FusionRoll,
   type FusionState,
   createFusionState,
   fmtMoney,
@@ -8,19 +9,128 @@ import {
   loadFusionConfig,
   stepFusion,
 } from '../lib/fusion'
+import {
+  DEFAULT_METRICS,
+  METRIC_DEFS,
+  METRIC_PRESETS,
+  type MetricId,
+  type MetricVisibility,
+  loadMetricVisibility,
+  saveMetricVisibility,
+} from '../lib/monitorPrefs'
 
-type Status = 'stopped' | 'running' | 'paused' | 'finished'
+type Status = 'stopped' | 'running' | 'paused' | 'finished' | 'replaying'
+type RunMode = 'sim' | 'live'
+
+type LiveRoll = {
+  round: number
+  bet: number
+  chance: number
+  roll: number
+  won: boolean
+  pnl: number
+  balance: number
+}
+
+type LiveStatus = {
+  connected?: boolean
+  balance?: number
+  latency?: number
+  error?: string
+} | null
+
+type LiveMeta = {
+  startBalance: number
+  finalBalance: number
+  wins: number
+  losses: number
+  totalWagered: number
+  maxLossStreak: number
+  reason?: string | null
+}
+
+let liveRollId = 0
+
+/** Build a display state from the rolls returned by the live API. */
+const buildLiveState = (cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]): FusionState => {
+  const start = meta.startBalance
+  const s = createFusionState(cfg)
+
+  s.sessionStart = start
+  s.originalCycleBalance = start
+  s.cycleStartBalance = start
+  s.profitCycleStart = start
+  s.vault = 0
+  s.balance = rolls.length ? rolls[rolls.length - 1].balance : start
+  s.equity = [start, ...rolls.map((r) => r.balance)]
+  s.round = rolls.length
+  s.wins = 0
+  s.losses = 0
+  s.wagered = 0
+  s.peak = start
+  s.maxDrawdown = 0
+  s.maxLossStreak = meta.maxLossStreak
+  s.reason = meta.reason ?? null
+  s.nextBet = rolls.length ? rolls[rolls.length - 1].bet : cfg.minBet
+
+  let peak = start
+  rolls.forEach((r) => {
+    if (r.won) s.wins += 1
+    else s.losses += 1
+    s.wagered += r.bet
+    peak = Math.max(peak, r.balance)
+    const dd = peak > 0 ? ((peak - r.balance) / peak) * 100 : 0
+    s.maxDrawdown = Math.max(s.maxDrawdown, dd)
+  })
+  s.peak = peak
+
+  const mapped: FusionRoll[] = rolls.map((r) => ({
+    id: ++liveRollId,
+    round: r.round,
+    roll: r.roll,
+    chance: r.chance,
+    win: r.won,
+    bet: r.bet,
+    payout: r.bet > 0 && r.pnl > 0 ? 1 + r.pnl / r.bet : 0,
+    pnl: r.pnl,
+    balance: r.balance,
+    vault: 0,
+    mode: 'PROFIT' as const,
+  }))
+  s.lastRoll = mapped.length ? mapped[mapped.length - 1] : null
+  s.rolls = [...mapped].reverse().slice(0, 60)
+  return s
+}
 
 const FusionMonitor = () => {
   const [config, setConfig] = useState<FusionConfig>(() => loadFusionConfig())
   const [status, setStatus] = useState<Status>('stopped')
   const [state, setState] = useState<FusionState>(() => createFusionState(loadFusionConfig()))
   const [speed, setSpeed] = useState(2)
+  const [mode, setMode] = useState<RunMode>('sim')
+  const [stopOnHit, setStopOnHit] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [visibility, setVisibility] = useState<MetricVisibility>(() => loadMetricVisibility())
+
+  // Live API state — the key lives in memory only, never in storage.
+  const [apiKey, setApiKey] = useState('')
+  const [liveStatus, setLiveStatus] = useState<LiveStatus>(null)
+  const [checking, setChecking] = useState(false)
+  const [runningLive, setRunningLive] = useState(false)
+  const [liveError, setLiveError] = useState<string | null>(null)
+  const [liveCurrency, setLiveCurrency] = useState<string | null>(null)
+  const [liveRounds, setLiveRounds] = useState(10)
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const chartRef = useRef<HTMLDivElement | null>(null)
   const simRef = useRef<FusionState>(createFusionState(config))
   const configRef = useRef<FusionConfig>(config)
   const statusRef = useRef<Status>('stopped')
+  const speedRef = useRef(speed)
+  const stopOnHitRef = useRef(false)
+  const modeRef = useRef<RunMode>('sim')
+  const replayRef = useRef<{ cfg: FusionConfig; meta: LiveMeta; rolls: LiveRoll[]; i: number } | null>(null)
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -36,6 +146,7 @@ const FusionMonitor = () => {
 
   const finish = useCallback((reason: string) => {
     clearTimer()
+    replayRef.current = null
     statusRef.current = 'finished'
     setStatus('finished')
     simRef.current.reason = reason
@@ -46,7 +157,11 @@ const FusionMonitor = () => {
     const s = simRef.current
     const cfg = configRef.current
     const reason = stepFusion(s, cfg)
-    if (reason) finish(reason)
+    if (reason) {
+      finish(reason)
+      return
+    }
+    if (stopOnHitRef.current && s.lastRoll?.win) finish('stop on hit')
   }, [finish])
 
   const startTimer = useCallback(() => {
@@ -60,10 +175,11 @@ const FusionMonitor = () => {
     }, 90)
   }, [speed, tick])
 
-  const start = useCallback(() => {
+  const startSim = useCallback(() => {
     const fresh = loadFusionConfig()
     configRef.current = fresh
     setConfig(fresh)
+    replayRef.current = null
     simRef.current = createFusionState(fresh)
     statusRef.current = 'running'
     setStatus('running')
@@ -87,49 +203,282 @@ const FusionMonitor = () => {
 
   const stop = () => {
     clearTimer()
-    statusRef.current = 'stopped'
-    setStatus('stopped')
+    replayRef.current = null
+    statusRef.current = 'finished'
+    setStatus('finished')
     simRef.current.reason = 'manual stop'
     publish()
   }
 
-  useEffect(() => {
-    return () => clearTimer()
+  const toggleStopOnHit = () => {
+    setStopOnHit((prev) => {
+      const next = !prev
+      stopOnHitRef.current = next
+      return next
+    })
+  }
+
+  const toggleFullscreen = () => {
+    setExpanded((prev) => !prev)
+  }
+
+  // ── live helpers ────────────────────────────────────────────────
+  const postJson = async (url: string, payload: unknown) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const text = await res.text()
+    if (!text) {
+      throw new Error(
+        `Backend returned an empty response (HTTP ${res.status}). ` +
+          'Start it with: cd dice-dashboard/backend && python live_api.py',
+      )
+    }
+    try {
+      return JSON.parse(text)
+    } catch {
+      throw new Error(`Invalid JSON (HTTP ${res.status}): ${text.slice(0, 160)}`)
+    }
+  }
+
+  const checkLive = async () => {
+    if (!apiKey.trim()) {
+      setLiveStatus({ error: 'Enter your Stake API key' })
+      return
+    }
+    const cfg = configRef.current
+    setChecking(true)
+    setLiveStatus(null)
+    try {
+      const data = await postJson('/api/fusion/live/status', {
+        apiKey,
+        currency: cfg.currency ?? 'pol',
+        baseUrl: cfg.baseUrl ?? 'https://stake.bz',
+      })
+      if (data.ok) {
+        setLiveStatus({ connected: true, balance: data.balance, latency: data.latency })
+      } else {
+        setLiveStatus({ error: data.error })
+      }
+    } catch (e) {
+      setLiveStatus({ error: e instanceof Error ? e.message : 'Connection failed' })
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const startReplay = useCallback((cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]) => {
+    clearTimer()
+    if (rolls.length === 0) {
+      simRef.current = buildLiveState(cfg, meta, [])
+      statusRef.current = 'finished'
+      setStatus('finished')
+      publish()
+      return
+    }
+    replayRef.current = { cfg, meta, rolls, i: 0 }
+    statusRef.current = 'replaying'
+    setStatus('replaying')
+    simRef.current = buildLiveState(cfg, meta, [])
+    publish()
+    timerRef.current = setInterval(() => {
+      const r = replayRef.current
+      if (!r) {
+        clearTimer()
+        return
+      }
+      r.i = Math.min(r.rolls.length, r.i + Math.max(1, speedRef.current))
+      simRef.current = buildLiveState(r.cfg, r.meta, r.rolls.slice(0, r.i))
+      publish()
+      if (r.i >= r.rolls.length) {
+        clearTimer()
+        replayRef.current = null
+        statusRef.current = 'finished'
+        setStatus('finished')
+      }
+    }, 90)
   }, [])
 
+  const runLive = async () => {
+    if (!apiKey.trim()) {
+      setLiveStatus({ error: 'Enter your Stake API key' })
+      return
+    }
+    const cfg = configRef.current
+    const currency = (cfg.currency ?? 'pol').toUpperCase()
+    if (
+      !confirm(
+        `LIVE MODE: place ${liveRounds} REAL bets in ${currency}?\n\n` +
+          `Base bet ${fmtMoney(cfg.autoCalBaseBet ? 0 : cfg.manualBaseBet)} · ` +
+          `chance ${(cfg.autoChance ? cfg.chanceMin : cfg.chanceFixed).toFixed(2)}%` +
+          `${stopOnHitRef.current ? ' · stop on first win' : ''}\n\nReal money will be wagered.`,
+      )
+    ) {
+      return
+    }
+    setRunningLive(true)
+    setLiveError(null)
+    clearTimer()
+    statusRef.current = 'stopped'
+    setStatus('stopped')
+    try {
+      const data = await postJson('/api/fusion/live/run', {
+        apiKey,
+        currency: cfg.currency ?? 'pol',
+        baseUrl: cfg.baseUrl ?? 'https://stake.bz',
+        mode: cfg.mainMode,
+        rounds: liveRounds,
+        baseBet: cfg.autoCalBaseBet ? undefined : cfg.manualBaseBet,
+        chance: cfg.autoChance ? cfg.chanceMin : cfg.chanceFixed,
+        lossMul: cfg.autoCalLossMul ? undefined : cfg.manualLossMul,
+        stopProfit: cfg.stopProfit,
+        stopLoss: cfg.stopLoss,
+        stopOnHit: stopOnHitRef.current,
+      })
+      if (!data.ok) {
+        setLiveError(data.error || 'Live run failed')
+        return
+      }
+      setLiveStatus((prev) => ({ ...prev, connected: true, balance: data.final_balance }))
+      if (data.currency) setLiveCurrency(String(data.currency))
+      startReplay(
+        cfg,
+        {
+          startBalance: data.start_balance,
+          finalBalance: data.final_balance,
+          wins: data.wins,
+          losses: data.losses,
+          totalWagered: data.total_wagered,
+          maxLossStreak: data.max_loss_streak ?? 0,
+          reason: data.reason ?? null,
+        },
+        (data.rolls ?? []) as LiveRoll[],
+      )
+    } catch (e) {
+      setLiveError(e instanceof Error ? e.message : 'Live run failed')
+    } finally {
+      setRunningLive(false)
+    }
+  }
+
+  const switchMode = (next: RunMode) => {
+    if (next === modeRef.current) return
+    clearTimer()
+    replayRef.current = null
+    modeRef.current = next
+    setMode(next)
+    setLiveError(null)
+    setLiveCurrency(null)
+    const fresh = loadFusionConfig()
+    configRef.current = fresh
+    setConfig(fresh)
+    simRef.current = createFusionState(fresh)
+    statusRef.current = 'stopped'
+    setStatus('stopped')
+    publish()
+  }
+
+  // Keyboard shortcuts run from an old closure; keep the latest handler here.
+  const runLiveRef = useRef(runLive)
+  runLiveRef.current = runLive
+
+  // ── metric visibility ───────────────────────────────────────────
+  const toggleMetric = (id: MetricId) => {
+    setVisibility((prev) => {
+      const next = { ...prev, [id]: !prev[id] }
+      saveMetricVisibility(next)
+      return next
+    })
+  }
+
+  const applyPreset = (metrics: MetricId[]) => {
+    const next = {} as MetricVisibility
+    METRIC_DEFS.forEach((m) => {
+      next[m.id] = metrics.includes(m.id)
+    })
+    setVisibility(next)
+    saveMetricVisibility(next)
+  }
+
+  const resetMetrics = () => {
+    const next = {} as MetricVisibility
+    METRIC_DEFS.forEach((m) => {
+      next[m.id] = DEFAULT_METRICS.includes(m.id)
+    })
+    setVisibility(next)
+    saveMetricVisibility(next)
+  }
+
+  // ── effects ─────────────────────────────────────────────────────
   useEffect(() => {
-    if (statusRef.current === 'running') startTimer()
+    speedRef.current = speed
+    if (modeRef.current === 'sim' && statusRef.current === 'running') startTimer()
   }, [speed, startTimer])
+
+  useEffect(() => {
+    return () => {
+      clearTimer()
+    }
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+
+      if (e.key === 'Escape') {
+        setExpanded(false)
+        setPanelOpen(false)
+        return
+      }
+
       if (e.code === 'Space' || e.key === ' ') {
         e.preventDefault()
         if (statusRef.current === 'running') pause()
         else resume()
         return
       }
-      const k = e.key.toLowerCase()
-      if (k === 's') start()
-      else if (k === 'x') stop()
+
+      switch (e.key.toLowerCase()) {
+        case 's':
+          if (modeRef.current === 'sim') startSim()
+          else void runLiveRef.current()
+          break
+        case 'x':
+          stop()
+          break
+        case 'h':
+          toggleStopOnHit()
+          break
+        case 'f':
+          void toggleFullscreen()
+          break
+        default:
+          break
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [start])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startSim])
 
+  // ── derived ─────────────────────────────────────────────────────
   const cfg = config
   const pnl = fusionTotalPnl(state, cfg)
   const equityTotal = state.balance + state.vault
+  const baseline = state.sessionStart || cfg.startBalance
+  const pnlPct = baseline > 0 ? (pnl / baseline) * 100 : 0
   const total = state.wins + state.losses
   const winRate = total > 0 ? (state.wins / total) * 100 : 0
   const progress = cfg.maxRounds > 0 ? Math.min(100, (state.round / cfg.maxRounds) * 100) : 0
   const wagerProgress = cfg.wagerTarget > 0 ? Math.min(100, (state.wagered / cfg.wagerTarget) * 100) : 0
+  const currency = ((mode === 'live' && liveCurrency) || cfg.currency || 'pol').toUpperCase()
 
   const equity = state.equity
-  const minEq = equity.length ? Math.min(...equity) : cfg.startBalance
-  const maxEq = equity.length ? Math.max(...equity) : cfg.startBalance
+  const minEq = equity.length ? Math.min(...equity) : baseline
+  const maxEq = equity.length ? Math.max(...equity) : baseline
   const span = maxEq - minEq || 1
   const points = equity
     .map((v, i) => {
@@ -138,216 +487,577 @@ const FusionMonitor = () => {
       return `${x.toFixed(2)},${y.toFixed(2)}`
     })
     .join(' ')
-  const startY = 100 - ((cfg.startBalance - minEq) / span) * 100
+  const startY = 100 - ((baseline - minEq) / span) * 100
+  const lineColor = pnl >= 0 ? '#34d399' : '#f87171'
+  const areaColor = pnl >= 0 ? 'rgba(52,211,153,0.12)' : 'rgba(248,113,113,0.12)'
 
   const statusColor =
-    status === 'running' ? 'bg-success animate-pulse' :
-    status === 'paused' ? 'bg-warning' :
-    status === 'finished' ? 'bg-accent' : 'bg-muted'
+    status === 'running' ? 'bg-green-400 animate-pulse' :
+    status === 'replaying' ? 'bg-red-500 animate-pulse' :
+    status === 'paused' ? 'bg-amber-400' :
+    status === 'finished' ? 'bg-gray-400' : 'bg-gray-600'
 
   const statusLabel =
-    status === 'running' ? 'LIVE' :
+    status === 'running' ? 'LIVE SIM' :
+    status === 'replaying' ? 'LIVE API' :
     status === 'paused' ? 'PAUSED' :
     status === 'finished' ? 'DONE' : 'IDLE'
 
+  const balanceTone = pnl > 0 ? 'text-green-400' : pnl < 0 ? 'text-red-400' : 'text-white'
+
+  const allMetrics: Record<MetricId, { v: string; t: string }> = {
+    pnl: { v: `${pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(pnl))}`, t: pnl >= 0 ? 'text-green-400' : 'text-red-400' },
+    equity: { v: fmtMoney(equityTotal), t: 'text-gray-200' },
+    vault: { v: fmtMoney(state.vault), t: state.vault > 0 ? 'text-green-400' : 'text-gray-500' },
+    bet: { v: fmtMoney(state.nextBet), t: 'text-cyan-300' },
+    winRate: { v: `${winRate.toFixed(1)}%`, t: winRate >= 50 ? 'text-green-400' : 'text-amber-300' },
+    wl: { v: `${state.wins}/${state.losses}`, t: 'text-gray-200' },
+    chance: { v: `${state.chance.toFixed(2)}%`, t: 'text-gray-200' },
+    lossMul: { v: `${state.lossMul.toFixed(4)}×`, t: 'text-amber-300' },
+    conLoss: {
+      v: `${state.consecutiveLosses}/${state.allowedLosses}`,
+      t: state.consecutiveLosses > 0 ? 'text-red-400' : 'text-gray-500',
+    },
+    wagered: { v: fmtMoney(state.wagered), t: 'text-gray-200' },
+    round: { v: `${state.round}/${cfg.maxRounds}`, t: 'text-gray-200' },
+    drawdown: { v: `${state.maxDrawdown.toFixed(1)}%`, t: 'text-red-400' },
+    peak: { v: fmtMoney(state.peak), t: 'text-gray-200' },
+    streak: { v: `${state.maxLossStreak}`, t: 'text-amber-300' },
+  }
+
+  const visibleMetrics = METRIC_DEFS.filter((m) => visibility[m.id])
+  const activeCount = visibleMetrics.length
   const last = state.lastRoll
 
   return (
-    <div className="flex flex-col h-full min-h-0 gap-2">
-      {/* top bar */}
-      <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-xs font-bold">💎 Fusion Bot</span>
-        <span className="flex items-center gap-1.5 text-[10px] font-mono bg-surface border border-border rounded-full px-2 py-0.5">
-          <span className={`w-1.5 h-1.5 rounded-full ${statusColor}`} />
-          {statusLabel}
-        </span>
-        <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-          state.mode === 'WAGER' ? 'border-cyan/40 text-cyan' : 'border-warning/40 text-warning'
-        }`}>
-          {state.mode}
-        </span>
-        <span className="text-[10px] font-mono text-muted truncate">
-          Mode {cfg.mainMode} · {cfg.enableVault ? 'vault' : 'compound'} · HE {cfg.houseEdge}%
-        </span>
-        {state.reason && status === 'finished' && (
-          <span className="text-[10px] text-muted bg-surface border border-border rounded-full px-2 py-0.5">
-            {state.reason}
+    <div className="relative h-full min-h-0">
+      <style>{`
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; height: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #374151; border-radius: 2px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #4b5563; }
+      `}</style>
+
+      {/* ================= MAIN ================= */}
+      <div className="h-full overflow-y-auto custom-scrollbar pr-14 pb-24 space-y-2">
+        {/* top bar */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-bold text-white">💎 Fusion Bot</span>
+          <span className="flex items-center gap-1.5 text-[10px] font-mono bg-gray-900/80 border border-gray-800 rounded-full px-2 py-0.5 text-gray-300">
+            <span className={`w-1.5 h-1.5 rounded-full ${statusColor}`} />
+            {statusLabel}
           </span>
-        )}
-        <div className="flex-1" />
-
-        <button
-          onClick={status === 'running' ? pause : resume}
-          disabled={status === 'stopped' || status === 'finished'}
-          className={`btn text-[11px] px-2.5 py-1 disabled:opacity-35 ${status === 'running' ? 'btn-danger' : 'btn-primary'}`}
-        >
-          {status === 'running' ? '⏸ Pause' : '▶ Resume'}
-        </button>
-        <button onClick={start} className="btn btn-run text-[11px] px-2.5 py-1">
-          🚀 {status === 'stopped' ? 'Run' : 'Restart'}
-        </button>
-        <button
-          onClick={stop}
-          disabled={status === 'stopped' || status === 'finished'}
-          className="btn btn-danger text-[11px] px-2.5 py-1 disabled:opacity-35"
-        >
-          ⏹ Stop
-        </button>
-        <div className="flex items-center gap-0.5 bg-surface border border-border rounded-full px-1 py-0.5">
-          {[1, 2, 5, 10].map((s) => (
-            <button
-              key={s}
-              onClick={() => setSpeed(s)}
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${speed === s ? 'bg-accent text-white' : 'text-muted hover:text-text'}`}
-            >
-              {s}x
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* progress */}
-      <div className="h-1 rounded-full bg-surface overflow-hidden">
-        <div
-          className="h-full rounded-full bg-gradient-to-r from-accent2 to-accent transition-[width] duration-200"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-
-      {/* chips */}
-      <div className="flex flex-wrap gap-1.5">
-        {[
-          { l: 'Balance', v: fmtMoney(state.balance), t: 'text-text' },
-          { l: 'Vault', v: fmtMoney(state.vault), t: state.vault > 0 ? 'text-success' : 'text-muted' },
-          { l: 'P/L', v: `${pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(pnl))}`, t: pnl >= 0 ? 'text-success' : 'text-danger' },
-          { l: 'Equity', v: fmtMoney(equityTotal), t: 'text-accent2' },
-          { l: 'Win', v: `${winRate.toFixed(1)}%`, t: winRate >= 50 ? 'text-success' : 'text-warning' },
-          { l: 'W/L', v: `${state.wins}/${state.losses}`, t: 'text-text' },
-          { l: 'Bet', v: fmtMoney(state.nextBet), t: 'text-accent' },
-          { l: 'LossMul', v: `${state.lossMul.toFixed(4)}x`, t: 'text-warning' },
-          { l: 'Con.Loss', v: `${state.consecutiveLosses}/${state.allowedLosses}`, t: state.consecutiveLosses > 0 ? 'text-danger' : 'text-muted' },
-          { l: 'Wagered', v: `${fmtMoney(state.wagered)}/${cfg.wagerTarget}`, t: 'text-cyan' },
-          { l: 'Round', v: `${state.round}/${cfg.maxRounds}`, t: 'text-text' },
-          { l: 'DD', v: `${state.maxDrawdown.toFixed(1)}%`, t: 'text-danger' },
-        ].map((k) => (
-          <div key={k.l} className="flex items-baseline gap-1.5 bg-surface border border-border rounded-md px-2 py-0.5">
-            <span className="text-[9px] uppercase tracking-wide text-muted">{k.l}</span>
-            <span className={`text-xs font-bold font-mono ${k.t}`}>{k.v}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* wager bar (mode 1 only) */}
-      {cfg.mainMode === 1 && (
-        <div className="flex items-center gap-2">
-          <span className="text-[9px] uppercase text-muted w-14 shrink-0">Wager</span>
-          <div className="flex-1 h-1.5 rounded-full bg-surface overflow-hidden">
-            <div className="h-full bg-cyan/70" style={{ width: `${wagerProgress}%` }} />
-          </div>
-          <span className="text-[9px] font-mono text-muted shrink-0">{wagerProgress.toFixed(0)}%</span>
-        </div>
-      )}
-
-      {/* main */}
-      <div className="grid grid-cols-4 gap-2 flex-1 min-h-0">
-        <div className="col-span-3 bg-card border border-border rounded-xl p-2 flex flex-col min-h-0 overflow-hidden">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] uppercase tracking-wider text-muted">Equity (balance + vault)</span>
-            <span className="text-[10px] font-mono text-muted">
-              {fmtMoney(minEq)} — {fmtMoney(maxEq)}
-            </span>
-          </div>
-          <div className="relative flex-1 min-h-0 bg-surface border border-border rounded-lg overflow-hidden">
-            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
-              {[0, 20, 40, 60, 80, 100].map((y) => (
-                <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="rgba(99,120,200,0.15)" strokeWidth="0.25" />
-              ))}
-              <line x1="0" y1={startY} x2="100" y2={startY} stroke="rgba(125,138,165,0.5)" strokeWidth="0.3" strokeDasharray="1.5 1.5" />
-              {equity.length > 1 && (
-                <>
-                  <polyline points={`0,100 ${points} 100,100`} fill="rgba(167,139,250,0.10)" stroke="none" />
-                  <polyline
-                    points={points}
-                    fill="none"
-                    stroke="#a78bfa"
-                    strokeWidth="1.4"
-                    vectorEffect="non-scaling-stroke"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                  />
-                </>
-              )}
-            </svg>
-            {equity.length <= 1 && (
-              <div className="absolute inset-0 grid place-items-center text-[11px] text-muted">
-                กด 🚀 Run เพื่อเริ่ม fusion bot
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* live rolls */}
-        <div className="col-span-1 bg-card border border-border rounded-xl p-2 flex flex-col min-h-0 overflow-hidden">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] uppercase tracking-wider text-muted">Live Roll</span>
-            <span className="text-[10px] font-mono text-muted">last 60</span>
-          </div>
-
-          <div
-            className={`rounded-lg border px-2 py-2 mb-2 text-center ${
-              last ? (last.win ? 'border-success/40 bg-success/10' : 'border-danger/40 bg-danger/10') : 'border-border bg-surface'
+          <span
+            className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+              state.mode === 'WAGER' ? 'border-cyan-500/40 text-cyan-300' : 'border-amber-500/40 text-amber-300'
             }`}
           >
-            <div
-              className={`font-mono font-black leading-none ${last ? (last.win ? 'text-success' : 'text-danger') : 'text-muted'}`}
-              style={{ fontSize: 'clamp(1.5rem, 3.6vw, 2.4rem)' }}
+            {state.mode}
+          </span>
+          <span className="text-[10px] font-mono text-gray-500 truncate">
+            Mode {cfg.mainMode} · {cfg.enableVault ? 'vault' : 'compound'} · HE {cfg.houseEdge}%
+          </span>
+          <div className="flex-1" />
+
+          {/* SIM / LIVE */}
+          <div className="flex items-center gap-0.5 bg-gray-900 border border-gray-800 rounded-full p-0.5">
+            <button
+              onClick={() => switchMode('sim')}
+              className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${
+                mode === 'sim' ? 'bg-white text-gray-900' : 'text-gray-500 hover:text-gray-300'
+              }`}
             >
-              {last ? last.roll.toFixed(2) : '--.--'}
-            </div>
-            <div className="text-[10px] font-mono text-muted mt-1">
-              {last ? (
-                <>
-                  #{last.round} · {last.mode} · {last.win ? 'WIN' : 'LOSS'}
-                </>
-              ) : (
-                'waiting…'
-              )}
-            </div>
-            <div className="text-[10px] font-mono mt-0.5">
-              {last ? (
-                <>
-                  <span className="text-muted">ch {last.chance.toFixed(2)}% · pay {last.payout.toFixed(2)}x · </span>
-                  <span className={last.pnl >= 0 ? 'text-success' : 'text-danger'}>
-                    {last.pnl >= 0 ? '+' : '-'}{fmtMoney(Math.abs(last.pnl))}
-                  </span>
-                </>
-              ) : (
-                <span className="text-muted">—</span>
-              )}
-            </div>
+              SIM
+            </button>
+            <button
+              onClick={() => switchMode('live')}
+              className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${
+                mode === 'live' ? 'bg-red-500 text-white' : 'text-gray-500 hover:text-gray-300'
+              }`}
+            >
+              LIVE
+            </button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-0.5">
-            {state.rolls.length === 0 && (
-              <div className="text-[10px] text-muted text-center py-3">ยังไม่มี roll</div>
-            )}
-            {state.rolls.map((r) => (
-              <div
-                key={r.id}
-                className={`flex items-center justify-between gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono ${
-                  r.win ? 'border-success/25 bg-success/5' : 'border-danger/25 bg-danger/5'
+          <button
+            onClick={status === 'running' ? pause : resume}
+            disabled={mode !== 'sim' || status === 'stopped' || status === 'finished'}
+            className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors disabled:opacity-35 ${
+              status === 'running'
+                ? 'border-red-500/50 bg-red-500/15 text-red-300 hover:bg-red-500/25'
+                : 'border-gray-800 bg-gray-900 text-gray-300 hover:bg-gray-800'
+            }`}
+          >
+            {status === 'running' ? '⏸ Pause' : '▶ Resume'}
+          </button>
+
+          <button
+            onClick={() => (mode === 'live' ? void runLive() : startSim())}
+            disabled={runningLive || status === 'replaying'}
+            className={`px-3 py-1 rounded-full text-[11px] font-bold transition-colors disabled:opacity-40 ${
+              mode === 'live'
+                ? 'bg-red-500 text-white hover:bg-red-400'
+                : 'bg-white text-gray-900 hover:bg-gray-100'
+            }`}
+          >
+            🚀{' '}
+            {mode === 'live'
+              ? runningLive
+                ? 'Placing…'
+                : 'Run Live'
+              : status === 'stopped'
+                ? 'Run'
+                : 'Restart'}
+          </button>
+
+          <button
+            onClick={stop}
+            disabled={status === 'stopped' || status === 'finished'}
+            className="px-2.5 py-1 rounded-full text-[11px] font-medium border border-gray-800 bg-gray-900 text-gray-300 hover:bg-gray-800 disabled:opacity-35 transition-colors"
+          >
+            ⏹ Stop
+          </button>
+
+          <button
+            onClick={toggleStopOnHit}
+            className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+              stopOnHit
+                ? 'border-amber-400/60 bg-amber-400/20 text-amber-300'
+                : 'border-gray-800 bg-gray-900 text-gray-300 hover:bg-gray-800'
+            }`}
+            title="หยุดทันทีเมื่อชนะครั้งแรก"
+          >
+            🎯 {stopOnHit ? 'Armed' : 'Stop on Hit'}
+          </button>
+
+          <div className="flex items-center gap-0.5 bg-gray-900 border border-gray-800 rounded-full px-1 py-0.5">
+            {[1, 2, 5, 10].map((s) => (
+              <button
+                key={s}
+                onClick={() => setSpeed(s)}
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold transition-colors ${
+                  speed === s ? 'bg-white text-gray-900' : 'text-gray-500 hover:text-gray-300'
                 }`}
               >
-                <span className="text-muted w-8 shrink-0">#{r.round}</span>
-                <span className={r.win ? 'text-success' : 'text-danger'}>{r.roll.toFixed(2)}</span>
-                <span className={`${r.pnl >= 0 ? 'text-success' : 'text-danger'} text-right flex-1`}>
-                  {r.pnl >= 0 ? '+' : '-'}{fmtMoney(Math.abs(r.pnl))}
-                </span>
-              </div>
+                {s}x
+              </button>
             ))}
           </div>
         </div>
+
+        {/* progress (sim only) */}
+        {mode === 'sim' && (
+          <div className="h-1 rounded-full bg-gray-900 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-violet-400 to-green-400 transition-[width] duration-200"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        )}
+
+        {/* live API bar */}
+        {mode === 'live' && (
+          <div className="bg-gray-900/50 border border-gray-800 rounded-xl p-2.5 flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-bold text-red-400">🔴 LIVE API</span>
+            <input
+              type="password"
+              placeholder="Stake API key (memory only)"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              className="flex-1 min-w-[170px] bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-white focus:border-gray-600 focus:outline-none"
+            />
+            <button
+              onClick={checkLive}
+              disabled={checking || !apiKey.trim()}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] bg-gray-800 text-white hover:bg-gray-700 disabled:opacity-40 transition-colors"
+            >
+              {checking ? 'Checking…' : '🔌 Check'}
+            </button>
+            <select
+              value={liveRounds}
+              onChange={(e) => setLiveRounds(Number(e.target.value))}
+              className="bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-white focus:border-gray-600 focus:outline-none"
+            >
+              {[5, 10, 25, 50].map((n) => (
+                <option key={n} value={n}>
+                  {n} rounds
+                </option>
+              ))}
+            </select>
+            {liveStatus &&
+              (liveStatus.connected ? (
+                <span className="text-[10px] font-mono text-green-400">
+                  ✅ {fmtMoney(liveStatus.balance ?? 0)} {currency}
+                  {liveStatus.latency != null ? ` · ${liveStatus.latency}ms` : ''}
+                </span>
+              ) : (
+                <span className="text-[10px] text-red-400 break-words">❌ {liveStatus.error}</span>
+              ))}
+            {liveError && <span className="text-[10px] text-red-400 basis-full">❌ {liveError}</span>}
+          </div>
+        )}
+
+        {/* hero balance */}
+        <div className="bg-gray-900/50 border border-gray-800 rounded-2xl p-4">
+          <div className="flex items-end justify-between gap-4 flex-wrap">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-gray-500">
+                Balance · {currency}
+              </div>
+              <div
+                className={`font-mono font-black leading-none mt-1 ${balanceTone}`}
+                style={{ fontSize: 'clamp(2.2rem, 7vw, 4rem)' }}
+              >
+                {fmtMoney(state.balance)}
+              </div>
+              <div className="mt-2 flex items-center gap-2 text-[11px] font-mono">
+                <span className={pnl >= 0 ? 'text-green-400' : 'text-red-400'}>
+                  {pnl >= 0 ? '▲' : '▼'} {pnl >= 0 ? '+' : '-'}
+                  {fmtMoney(Math.abs(pnl))}
+                </span>
+                <span className="text-gray-700">|</span>
+                <span className={pnl >= 0 ? 'text-green-400/70' : 'text-red-400/70'}>
+                  {pnlPct >= 0 ? '+' : ''}
+                  {pnlPct.toFixed(2)}%
+                </span>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-[10px] uppercase tracking-wider text-gray-500">Equity</div>
+              <div className="font-mono text-lg text-gray-200">{fmtMoney(equityTotal)}</div>
+              <div className="text-[10px] text-gray-600">balance + vault</div>
+              {state.reason && (
+                <div className="mt-1.5 inline-block text-[10px] text-gray-400 bg-gray-950/60 border border-gray-800 rounded-full px-2 py-0.5">
+                  {state.reason}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* metrics */}
+        {visibleMetrics.length === 0 ? (
+          <div className="text-center py-6 text-gray-600 text-xs">
+            ยังไม่ได้เลือกค่าที่จะแสดง — กดปุ่ม ⋮ ด้านขวา
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+            {visibleMetrics.map((m) => {
+              const d = allMetrics[m.id]
+              return (
+                <div
+                  key={m.id}
+                  className="group bg-gray-900/50 rounded-lg p-2.5 border border-gray-800 hover:border-gray-700 transition-colors"
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[9px] uppercase tracking-wider text-gray-500 flex items-center gap-1">
+                      <span>{m.icon}</span>
+                      {m.label}
+                    </span>
+                    <button
+                      onClick={() => toggleMetric(m.id)}
+                      className="opacity-0 group-hover:opacity-100 text-[10px] text-gray-600 hover:text-gray-300 transition-opacity"
+                      title="ซ่อน"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <div className={`font-mono text-sm font-bold ${d.t}`}>{d.v}</div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {/* wager bar (mode 1) */}
+        {cfg.mainMode === 1 && (
+          <div className="flex items-center gap-2">
+            <span className="text-[9px] uppercase tracking-wider text-gray-500 w-14 shrink-0">Wager</span>
+            <div className="flex-1 h-1.5 rounded-full bg-gray-900 overflow-hidden">
+              <div className="h-full bg-cyan-500/70" style={{ width: `${wagerProgress}%` }} />
+            </div>
+            <span className="text-[9px] font-mono text-gray-500 shrink-0">{wagerProgress.toFixed(0)}%</span>
+          </div>
+        )}
+
+        {/* chart + rolls */}
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-2">
+          {/* equity chart — fullscreen-able */}
+          <div
+            ref={chartRef}
+            className={`flex flex-col overflow-hidden ${
+              expanded
+                ? 'fixed inset-0 z-[60] bg-gray-950 p-4'
+                : 'lg:col-span-3 bg-gray-900/50 border border-gray-800 rounded-2xl p-3 min-h-[240px]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[10px] uppercase tracking-wider text-gray-500 truncate">
+                  Equity (balance + vault)
+                </span>
+                <span className="text-[10px] font-mono text-gray-600 shrink-0">
+                  {fmtMoney(minEq)} — {fmtMoney(maxEq)}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {expanded && (
+                  <span className="text-[10px] font-mono text-gray-500">{state.round} rounds</span>
+                )}
+                <button
+                  onClick={toggleFullscreen}
+                  className="px-2 py-1 rounded-lg text-[11px] bg-gray-900 border border-gray-800 text-gray-400 hover:text-white hover:bg-gray-800 transition-colors"
+                  title={expanded ? 'Exit fullscreen (Esc)' : 'Fullscreen'}
+                >
+                  {expanded ? '🗗' : '⛶'}
+                </button>
+              </div>
+            </div>
+
+            <div className="relative flex-1 min-h-[150px] bg-gray-950/60 border border-gray-800 rounded-xl overflow-hidden">
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+                {[0, 20, 40, 60, 80, 100].map((y) => (
+                  <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="rgba(148,163,184,0.12)" strokeWidth="0.25" />
+                ))}
+                <line
+                  x1="0"
+                  y1={startY}
+                  x2="100"
+                  y2={startY}
+                  stroke="rgba(148,163,184,0.5)"
+                  strokeWidth="0.3"
+                  strokeDasharray="1.5 1.5"
+                />
+                {equity.length > 1 && (
+                  <>
+                    <polyline points={`0,100 ${points} 100,100`} fill={areaColor} stroke="none" />
+                    <polyline
+                      points={points}
+                      fill="none"
+                      stroke={lineColor}
+                      strokeWidth="1.4"
+                      vectorEffect="non-scaling-stroke"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  </>
+                )}
+              </svg>
+              {equity.length <= 1 && (
+                <div className="absolute inset-0 grid place-items-center text-[11px] text-gray-600 px-4 text-center">
+                  {mode === 'live'
+                    ? 'กรอก API key แล้วกด 🚀 Run Live เพื่อเดิมพันจริง'
+                    : 'กด 🚀 Run เพื่อเริ่ม fusion bot'}
+                </div>
+              )}
+            </div>
+
+            {expanded && (
+              <>
+                <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mt-3 shrink-0">
+                  {[
+                    ['Start', fmtMoney(baseline)],
+                    ['Peak', fmtMoney(state.peak)],
+                    ['Max DD', `${state.maxDrawdown.toFixed(1)}%`],
+                    ['Rounds', `${state.round}`],
+                    ['Wins', `${state.wins}`],
+                    ['Losses', `${state.losses}`],
+                  ].map(([l, v]) => (
+                    <div key={l} className="bg-gray-900/60 border border-gray-800 rounded-lg px-2.5 py-2">
+                      <div className="text-[9px] uppercase tracking-wider text-gray-500">{l}</div>
+                      <div className="font-mono text-sm text-gray-200">{v}</div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 shrink-0">
+                  <div className="text-[9px] uppercase tracking-wider text-gray-500 mb-1">Recent rolls</div>
+                  <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
+                    {state.rolls.length === 0 && <span className="text-[10px] text-gray-600">—</span>}
+                    {state.rolls.slice(0, 40).map((r) => (
+                      <span
+                        key={r.id}
+                        className={`shrink-0 px-1.5 py-0.5 rounded border font-mono text-[10px] ${
+                          r.win
+                            ? 'border-green-500/30 bg-green-500/10 text-green-400'
+                            : 'border-red-500/30 bg-red-500/10 text-red-400'
+                        }`}
+                      >
+                        {r.roll.toFixed(2)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* live rolls */}
+          <div className="lg:col-span-1 bg-gray-900/50 border border-gray-800 rounded-2xl p-3 flex flex-col min-h-[240px]">
+            <div className="flex items-center justify-between mb-1 shrink-0">
+              <span className="text-[10px] uppercase tracking-wider text-gray-500">Live Roll</span>
+              <span className="text-[10px] font-mono text-gray-600">last 60</span>
+            </div>
+
+            <div
+              className={`rounded-lg border px-2 py-2 mb-2 text-center shrink-0 ${
+                last
+                  ? last.win
+                    ? 'border-green-500/40 bg-green-500/10'
+                    : 'border-red-500/40 bg-red-500/10'
+                  : 'border-gray-800 bg-gray-950/60'
+              }`}
+            >
+              <div
+                className={`font-mono font-black leading-none ${
+                  last ? (last.win ? 'text-green-400' : 'text-red-400') : 'text-gray-600'
+                }`}
+                style={{ fontSize: 'clamp(1.5rem, 3.6vw, 2.4rem)' }}
+              >
+                {last ? last.roll.toFixed(2) : '--.--'}
+              </div>
+              <div className="text-[10px] font-mono text-gray-500 mt-1">
+                {last ? (
+                  <>
+                    #{last.round} · {last.mode} · {last.win ? 'WIN' : 'LOSS'}
+                  </>
+                ) : (
+                  'waiting…'
+                )}
+              </div>
+              <div className="text-[10px] font-mono mt-0.5">
+                {last ? (
+                  <>
+                    <span className="text-gray-500">
+                      ch {last.chance.toFixed(2)}% · pay {last.payout.toFixed(2)}x ·{' '}
+                    </span>
+                    <span className={last.pnl >= 0 ? 'text-green-400' : 'text-red-400'}>
+                      {last.pnl >= 0 ? '+' : '-'}
+                      {fmtMoney(Math.abs(last.pnl))}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-gray-600">—</span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 pr-0.5">
+              {state.rolls.length === 0 && (
+                <div className="text-[10px] text-gray-600 text-center py-3">ยังไม่มี roll</div>
+              )}
+              {state.rolls.map((r) => (
+                <div
+                  key={r.id}
+                  className={`flex items-center justify-between gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono ${
+                    r.win ? 'border-green-500/25 bg-green-500/5' : 'border-red-500/25 bg-red-500/5'
+                  }`}
+                >
+                  <span className="text-gray-600 w-8 shrink-0">#{r.round}</span>
+                  <span className={r.win ? 'text-green-400' : 'text-red-400'}>{r.roll.toFixed(2)}</span>
+                  <span className={`${r.pnl >= 0 ? 'text-green-400' : 'text-red-400'} text-right flex-1`}>
+                    {r.pnl >= 0 ? '+' : '-'}
+                    {fmtMoney(Math.abs(r.pnl))}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
+
+      {/* ================= FLOATING CONTROLS ================= */}
+      <div className="fixed top-20 right-4 z-20 flex flex-col gap-2">
+        <button
+          onClick={() => setPanelOpen(!panelOpen)}
+          className={`p-3 rounded-full transition-all relative ${
+            panelOpen
+              ? 'bg-white text-gray-900 rotate-45'
+              : 'bg-gray-900 text-gray-400 hover:text-white border border-gray-800'
+          }`}
+          title="เลือกค่าที่จะแสดง"
+        >
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+          {!panelOpen && activeCount > 0 && (
+            <span className="absolute -top-1 -right-1 w-5 h-5 bg-green-500 text-gray-900 text-[10px] font-bold rounded-full flex items-center justify-center">
+              {activeCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* ================= SLIDE PANEL ================= */}
+      <div
+        className={`fixed inset-y-0 right-0 w-64 bg-gray-950 border-l border-gray-800 transform transition-transform duration-300 ease-out z-50 ${
+          panelOpen ? 'translate-x-0' : 'translate-x-full'
+        }`}
+      >
+        <div className="flex flex-col h-full p-4">
+          <div className="flex items-center justify-between mb-4 shrink-0">
+            <span className="text-xs font-medium text-gray-400">Display</span>
+            <button onClick={() => setPanelOpen(false)} className="text-gray-500 hover:text-white p-1">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="text-[10px] text-gray-500 mb-1 shrink-0">Presets</div>
+          <div className="grid grid-cols-2 gap-1.5 mb-3 shrink-0">
+            {METRIC_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => applyPreset(p.metrics)}
+                className="bg-gray-900 hover:bg-gray-800 border border-gray-800 rounded-lg px-2 py-2 text-[11px] text-gray-300 flex items-center gap-1.5 transition-colors"
+              >
+                <span>{p.icon}</span>
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="text-[10px] text-gray-500 mb-2 shrink-0">{activeCount} active</div>
+
+          <div className="flex-1 overflow-y-auto custom-scrollbar space-y-1 pr-1">
+            {METRIC_DEFS.map((m) => {
+              const on = visibility[m.id]
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => toggleMetric(m.id)}
+                  className={`w-full text-left px-3 py-2 rounded-lg text-xs transition-all flex items-center justify-between ${
+                    on ? 'bg-white/10 text-white' : 'text-gray-500 hover:text-gray-300'
+                  }`}
+                >
+                  <span className={`flex items-center gap-2 ${on ? 'font-medium' : ''}`}>
+                    <span>{m.icon}</span>
+                    {m.label}
+                  </span>
+                  <span className={`w-2 h-2 rounded-full ${on ? 'bg-green-400' : 'bg-gray-700'}`} />
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-gray-800 shrink-0">
+            <button
+              onClick={resetMetrics}
+              className="w-full py-1.5 text-[10px] text-gray-500 hover:text-gray-300"
+            >
+              Reset to default
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Backdrop */}
+      {panelOpen && (
+        <div
+          className="fixed inset-0 bg-black/40 backdrop-blur-sm z-40"
+          onClick={() => setPanelOpen(false)}
+        />
+      )}
     </div>
   )
 }
