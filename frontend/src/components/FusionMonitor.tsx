@@ -30,6 +30,8 @@ type LiveRoll = {
   won: boolean
   pnl: number
   balance: number
+  vault?: number
+  mode?: 'WAGER' | 'PROFIT'
 }
 
 type LiveStatus = {
@@ -47,6 +49,9 @@ type LiveMeta = {
   totalWagered: number
   maxLossStreak: number
   reason?: string | null
+  vaultTotal?: number
+  nextBet?: number
+  currentMode?: 'WAGER' | 'PROFIT'
 }
 
 let liveRollId = 0
@@ -89,9 +94,9 @@ const buildLiveState = (cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]): F
   s.originalCycleBalance = start
   s.cycleStartBalance = start
   s.profitCycleStart = start
-  s.vault = 0
+  s.vault = meta.vaultTotal ?? (rolls.length ? (rolls[rolls.length - 1].vault ?? 0) : 0)
   s.balance = rolls.length ? rolls[rolls.length - 1].balance : start
-  s.equity = [start, ...rolls.map((r) => r.balance)]
+  s.equity = [start, ...rolls.map((r) => r.balance + (r.vault ?? 0))]
   s.round = rolls.length
   s.wins = 0
   s.losses = 0
@@ -100,15 +105,17 @@ const buildLiveState = (cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]): F
   s.maxDrawdown = 0
   s.maxLossStreak = meta.maxLossStreak
   s.reason = meta.reason ?? null
-  s.nextBet = rolls.length ? rolls[rolls.length - 1].bet : cfg.minBet
+  s.mode = meta.currentMode ?? (rolls.length ? (rolls[rolls.length - 1].mode ?? 'PROFIT') : s.mode)
+  s.nextBet = meta.nextBet ?? (rolls.length ? rolls[rolls.length - 1].bet : cfg.minBet)
 
   let peak = start
   rolls.forEach((r) => {
     if (r.won) s.wins += 1
     else s.losses += 1
     s.wagered += r.bet
-    peak = Math.max(peak, r.balance)
-    const dd = peak > 0 ? ((peak - r.balance) / peak) * 100 : 0
+    const eq = r.balance + (r.vault ?? 0)
+    peak = Math.max(peak, eq)
+    const dd = peak > 0 ? ((peak - eq) / peak) * 100 : 0
     s.maxDrawdown = Math.max(s.maxDrawdown, dd)
   })
   s.peak = peak
@@ -123,8 +130,8 @@ const buildLiveState = (cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]): F
     payout: r.bet > 0 && r.pnl > 0 ? 1 + r.pnl / r.bet : 0,
     pnl: r.pnl,
     balance: r.balance,
-    vault: 0,
-    mode: 'PROFIT' as const,
+    vault: r.vault ?? 0,
+    mode: r.mode ?? 'PROFIT',
   }))
   s.lastRoll = mapped.length ? mapped[mapped.length - 1] : null
   s.rolls = [...mapped].reverse().slice(0, 60)
@@ -150,7 +157,7 @@ const FusionMonitor = () => {
   const [runningLive, setRunningLive] = useState(false)
   const [liveError, setLiveError] = useState<string | null>(null)
   const [liveCurrency, setLiveCurrency] = useState<string | null>(null)
-  const [liveRounds, setLiveRounds] = useState(10)
+  const [liveRounds, setLiveRounds] = useState(() => config.maxRounds || 10)
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const chartRef = useRef<HTMLDivElement | null>(null)
@@ -161,6 +168,16 @@ const FusionMonitor = () => {
   const stopOnHitRef = useRef(false)
   const modeRef = useRef<RunMode>('sim')
   const replayRef = useRef<{ cfg: FusionConfig; meta: LiveMeta; rolls: LiveRoll[]; i: number } | null>(null)
+  const liveJobIdRef = useRef<string | null>(null)
+  const livePollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const liveRollsRef = useRef<LiveRoll[]>([])
+
+  const clearLivePoll = () => {
+    if (livePollTimerRef.current !== null) {
+      clearTimeout(livePollTimerRef.current)
+      livePollTimerRef.current = null
+    }
+  }
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -234,6 +251,13 @@ const FusionMonitor = () => {
   const stop = () => {
     clearTimer()
     replayRef.current = null
+    if (modeRef.current === 'live' && liveJobIdRef.current) {
+      const jobId = liveJobIdRef.current
+      void postJson(`/api/fusion/live/stop/${jobId}`, {}).catch(() => {})
+      simRef.current.reason = 'stopping...'
+      publish()
+      return
+    }
     statusRef.current = 'finished'
     setStatus('finished')
     simRef.current.reason = 'manual stop'
@@ -244,6 +268,10 @@ const FusionMonitor = () => {
     setStopOnHit((prev) => {
       const next = !prev
       stopOnHitRef.current = next
+      if (modeRef.current === 'live' && liveJobIdRef.current) {
+        const jobId = liveJobIdRef.current
+        void postJson(`/api/fusion/live/stop-on-hit/${jobId}`, { stopOnHit: next }).catch(() => {})
+      }
       return next
     })
   }
@@ -307,36 +335,73 @@ const FusionMonitor = () => {
     }
   }
 
-  const startReplay = useCallback((cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]) => {
-    clearTimer()
-    if (rolls.length === 0) {
-      simRef.current = buildLiveState(cfg, meta, [])
-      statusRef.current = 'finished'
-      setStatus('finished')
-      publish()
-      return
+  const pollLiveJob = useCallback((jobId: string, cfg: FusionConfig) => {
+    const step = async () => {
+      if (liveJobIdRef.current !== jobId) return
+      try {
+        const after = liveRollsRef.current.length
+        const res = await fetch(`/api/fusion/live/job/${jobId}?after=${after}`)
+        const text = await res.text()
+        if (!text) throw new Error(`Backend returned empty response (HTTP ${res.status})`)
+        const data = JSON.parse(text)
+        if (!data.ok) {
+          throw new Error(data.error || 'Live job failed')
+        }
+        const incoming = (data.newRolls ?? []) as LiveRoll[]
+        if (incoming.length > 0) {
+          liveRollsRef.current = [...liveRollsRef.current, ...incoming]
+        }
+        if (data.startBalance > 0) {
+          simRef.current = buildLiveState(
+            cfg,
+            {
+              startBalance: data.startBalance,
+              finalBalance: data.apiBalance ?? data.balance,
+              wins: data.wins ?? 0,
+              losses: data.losses ?? 0,
+              totalWagered: data.totalWagered ?? 0,
+              maxLossStreak: data.maxLossStreak ?? 0,
+              reason: data.reason ?? null,
+              vaultTotal: data.vault ?? 0,
+              nextBet: data.nextBet ?? cfg.minBet,
+              currentMode: data.currentMode ?? (cfg.mainMode === 1 ? 'WAGER' : 'PROFIT'),
+            },
+            liveRollsRef.current,
+          )
+          publish()
+          setLiveStatus((prev) => ({
+            ...prev,
+            connected: true,
+            balance: data.apiBalance ?? data.balance,
+          }))
+        }
+        if (data.currency) setLiveCurrency(String(data.currency))
+
+        if (data.running) {
+          livePollTimerRef.current = setTimeout(() => void step(), 250)
+        } else {
+          liveJobIdRef.current = null
+          clearLivePoll()
+          setRunningLive(false)
+          if (data.error) {
+            setLiveError(String(data.error))
+            statusRef.current = 'stopped'
+            setStatus('stopped')
+          } else {
+            statusRef.current = 'finished'
+            setStatus('finished')
+          }
+        }
+      } catch (e) {
+        liveJobIdRef.current = null
+        clearLivePoll()
+        setRunningLive(false)
+        setLiveError(e instanceof Error ? e.message : 'Live polling failed')
+        statusRef.current = 'stopped'
+        setStatus('stopped')
+      }
     }
-    replayRef.current = { cfg, meta, rolls, i: 0 }
-    statusRef.current = 'replaying'
-    setStatus('replaying')
-    simRef.current = buildLiveState(cfg, meta, [])
-    publish()
-    timerRef.current = setInterval(() => {
-      const r = replayRef.current
-      if (!r) {
-        clearTimer()
-        return
-      }
-      r.i = Math.min(r.rolls.length, r.i + Math.max(1, speedRef.current))
-      simRef.current = buildLiveState(r.cfg, r.meta, r.rolls.slice(0, r.i))
-      publish()
-      if (r.i >= r.rolls.length) {
-        clearTimer()
-        replayRef.current = null
-        statusRef.current = 'finished'
-        setStatus('finished')
-      }
-    }, 90)
+    void step()
   }, [])
 
   const runLive = async () => {
@@ -350,11 +415,21 @@ const FusionMonitor = () => {
     }
     const cfg = configRef.current
     const currency = (cfg.currency ?? 'pol').toUpperCase()
+    const modeLabel = cfg.mainMode === 1 ? '1 (WAGER)' : '2 (PROFIT)'
+    const baseLabel = cfg.autoCalBaseBet
+      ? `AUTO (${cfg.mainMode === 1 ? `${cfg.wagerBetPct}%` : 'divisor'})`
+      : fmtMoney(cfg.manualBaseBet)
+    const chanceLabel =
+      cfg.mainMode === 1
+        ? `${cfg.wagerChance.toFixed(2)}% (wager)`
+        : cfg.autoChance
+        ? `${cfg.chanceMin.toFixed(2)}-${cfg.chanceMax.toFixed(2)}%`
+        : `${cfg.chanceFixed.toFixed(2)}%`
     if (
       !confirm(
-        `LIVE MODE: place ${liveRounds} REAL bets in ${currency}?\n\n` +
-          `Base bet ${fmtMoney(cfg.autoCalBaseBet ? 0 : cfg.manualBaseBet)} · ` +
-          `chance ${(cfg.autoChance ? cfg.chanceMin : cfg.chanceFixed).toFixed(2)}%` +
+        `LIVE MODE: place up to ${liveRounds} REAL bets in ${currency}?\n\n` +
+          `Mode ${modeLabel} · Base ${baseLabel} · Chance ${chanceLabel}` +
+          `${cfg.enableVault ? ' · Vault ON' : ''}` +
           `${stopOnHitRef.current ? ' · stop on first win' : ''}\n\nReal money will be wagered.`,
       )
     ) {
@@ -363,51 +438,71 @@ const FusionMonitor = () => {
     setRunningLive(true)
     setLiveError(null)
     clearTimer()
-    statusRef.current = 'stopped'
-    setStatus('stopped')
+    clearLivePoll()
+    liveRollsRef.current = []
+    statusRef.current = 'running'
+    setStatus('running')
     try {
-      const data = await postJson('/api/fusion/live/run', {
+      const data = await postJson('/api/fusion/live/start', {
         apiKey,
         currency: cfg.currency ?? 'pol',
         baseUrl: cfg.baseUrl ?? 'https://stake.bz',
         mode: cfg.mainMode,
         rounds: liveRounds,
-        baseBet: cfg.autoCalBaseBet ? undefined : cfg.manualBaseBet,
-        chance: cfg.autoChance ? cfg.chanceMin : cfg.chanceFixed,
-        lossMul: cfg.autoCalLossMul ? undefined : cfg.manualLossMul,
+        houseEdge: cfg.houseEdge,
+        enableVault: cfg.enableVault,
+        autoCalBaseBet: cfg.autoCalBaseBet,
+        manualBaseBet: cfg.manualBaseBet,
+        autoCalLossMul: cfg.autoCalLossMul,
+        manualLossMul: cfg.manualLossMul,
+        autoCalAllowedLoss: cfg.autoCalAllowedLoss,
+        riskAlpha: cfg.riskAlpha,
+        allowedLosses: cfg.allowedLosses,
+        minBet: cfg.minBet,
+        wagerChance: cfg.wagerChance,
+        wagerBetPct: cfg.wagerBetPct,
+        wagerTarget: cfg.wagerTarget,
+        enableWagerTarget: cfg.enableWagerTarget,
+        lossCutPct: cfg.lossCutPct,
+        recoverProfitPct: cfg.recoverProfitPct,
+        autoChance: cfg.autoChance,
+        chanceMin: cfg.chanceMin,
+        chanceMax: cfg.chanceMax,
+        chanceFixed: cfg.chanceFixed,
+        randomOnWin: cfg.randomOnWin,
+        randomOnLose: cfg.randomOnLose,
+        riskBonusPct: cfg.riskBonusPct,
         stopProfit: cfg.stopProfit,
         stopLoss: cfg.stopLoss,
+        stopLossStreak: cfg.stopLossStreak,
         stopOnHit: stopOnHitRef.current,
       })
-      if (!data.ok) {
-        setLiveError(data.error || 'Live run failed')
+      if (!data.ok || !data.jobId) {
+        setLiveError(data.error || 'Live start failed')
+        setRunningLive(false)
+        statusRef.current = 'stopped'
+        setStatus('stopped')
         return
       }
-      setLiveStatus((prev) => ({ ...prev, connected: true, balance: data.final_balance }))
-      if (data.currency) setLiveCurrency(String(data.currency))
-      startReplay(
-        cfg,
-        {
-          startBalance: data.start_balance,
-          finalBalance: data.final_balance,
-          wins: data.wins,
-          losses: data.losses,
-          totalWagered: data.total_wagered,
-          maxLossStreak: data.max_loss_streak ?? 0,
-          reason: data.reason ?? null,
-        },
-        (data.rolls ?? []) as LiveRoll[],
-      )
+      liveJobIdRef.current = String(data.jobId)
+      pollLiveJob(String(data.jobId), cfg)
     } catch (e) {
       setLiveError(e instanceof Error ? e.message : 'Live run failed')
-    } finally {
       setRunningLive(false)
+      statusRef.current = 'stopped'
+      setStatus('stopped')
     }
   }
 
   const switchMode = (next: RunMode) => {
     if (next === modeRef.current) return
     clearTimer()
+    clearLivePoll()
+    if (liveJobIdRef.current) {
+      void postJson(`/api/fusion/live/stop/${liveJobIdRef.current}`, {}).catch(() => {})
+      liveJobIdRef.current = null
+    }
+    setRunningLive(false)
     replayRef.current = null
     modeRef.current = next
     setMode(next)
@@ -416,6 +511,7 @@ const FusionMonitor = () => {
     const fresh = loadFusionConfig()
     configRef.current = fresh
     setConfig(fresh)
+    if (next === 'live') setLiveRounds(fresh.maxRounds || 10)
     simRef.current = createFusionState(fresh)
     statusRef.current = 'stopped'
     setStatus('stopped')
@@ -462,6 +558,7 @@ const FusionMonitor = () => {
   useEffect(() => {
     return () => {
       clearTimer()
+      clearLivePoll()
     }
   }, [])
 
@@ -733,9 +830,9 @@ const FusionMonitor = () => {
               onChange={(e) => setLiveRounds(Number(e.target.value))}
               className="bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-white focus:border-gray-600 focus:outline-none"
             >
-              {[5, 10, 25, 50].map((n) => (
+              {[5, 10, 25, 50, 100, 500, ...(config.maxRounds > 0 && ![5, 10, 25, 50, 100, 500].includes(config.maxRounds) ? [config.maxRounds] : [])].map((n) => (
                 <option key={n} value={n}>
-                  {n} rounds
+                  {n} rounds{n === config.maxRounds ? ' (config)' : ''}
                 </option>
               ))}
             </select>

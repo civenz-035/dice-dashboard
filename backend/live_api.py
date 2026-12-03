@@ -1,27 +1,34 @@
 #!/usr/bin/env python3
 """
 FastAPI backend for Dice Dashboard Live Mode.
-Proxies requests to lib/stake_api.py for real Stake betting.
+Proxies requests to lib/stake_api.py for real Stake betting using the Fusion engine.
 
 Endpoints:
-  POST /api/fusion/live/status - Check API connection + get balance
-  POST /api/fusion/live/run    - Run live fusion bot (controlled rounds)
+  POST /api/fusion/live/status           - Check API connection + get balance
+  POST /api/fusion/live/run              - Run live fusion bot (blocking, returns on finish)
+  POST /api/fusion/live/start            - Start live fusion bot in background (returns jobId)
+  GET  /api/fusion/live/job/{job_id}     - Poll live job progress & new rolls
+  POST /api/fusion/live/stop/{job_id}    - Request running live job to stop
+  POST /api/fusion/live/stop-on-hit/{id} - Toggle stopOnHit on a running live job
 """
 
 from __future__ import annotations
 
-import json
+import math
 import os
+import random
 import sys
+import threading
 import time
+import uuid
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 # Add repo root to path for lib.stake_api import
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -34,7 +41,7 @@ from lib.stake_api import StakeClient, StakeAPIError, StakeAuthError, StakeBetEr
 app = FastAPI(
     title="Dice Dashboard Live API",
     description="Backend for live Stake betting from web dashboard",
-    version="1.0.0",
+    version="1.2.0",
 )
 
 # CORS for local development (Vite runs on :3000, backend on :7374)
@@ -57,20 +64,112 @@ class StatusRequest(BaseModel):
     baseUrl: str = "https://stake.bz"
 
 
+class StopOnHitRequest(BaseModel):
+    stopOnHit: bool = False
+
+
 class RunRequest(BaseModel):
     apiKey: str
     currency: str = "trx"
     baseUrl: str = "https://stake.bz"
     mode: int = 2  # 1 = Wager, 2 = Profit
-    rounds: int = 10  # Safety limit for manual testing
-    # Config overrides (optional)
+    rounds: int = 10
+
+    # Full FusionConfig fields (optional; defaults mirror DEFAULT_FUSION)
+    houseEdge: float = 1.0
+    enableVault: bool = False
+
+    autoCalBaseBet: Optional[bool] = None
+    manualBaseBet: Optional[float] = None
+
+    autoCalLossMul: Optional[bool] = None
+    manualLossMul: Optional[float] = None
+
+    autoCalAllowedLoss: bool = False
+    riskAlpha: float = 0.01
+    allowedLosses: int = 700
+    minBet: Optional[float] = None
+
+    wagerChance: float = 98.0
+    wagerBetPct: float = 2.5
+    wagerTarget: float = 100.0
+    enableWagerTarget: bool = True
+
+    lossCutPct: float = 4.0
+    recoverProfitPct: float = 1.0
+
+    autoChance: bool = False
+    chanceMin: float = 0.5
+    chanceMax: float = 0.88
+    chanceFixed: Optional[float] = None
+    randomOnWin: bool = False
+    randomOnLose: bool = False
+    riskBonusPct: float = 10.0
+
+    stopProfit: float = 0.5
+    stopLoss: float = 0.0
+    stopLossStreak: int = 0
+    stopOnHit: bool = False
+
+    # Legacy optional overrides (kept for backward compatibility)
     startBalance: Optional[float] = None
     baseBet: Optional[float] = None
-    chance: Optional[float] = None  # Fixed chance for mode 2
+    chance: Optional[float] = None
     lossMul: Optional[float] = None
-    stopProfit: Optional[float] = None
-    stopLoss: Optional[float] = None
-    stopOnHit: bool = False  # stop after the first winning round
+
+
+# ══════════════════════════════════════════════════════════════════
+# Fusion Engine Math Helpers (mirrors fusion.ts / fusion_native.py)
+# ══════════════════════════════════════════════════════════════════
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def payout_for(chance_pct: float, house_edge: float) -> float:
+    cd = _clamp(chance_pct / 100.0, 0.0001, 0.9999)
+    payout = (1.0 - house_edge / 100.0) / cd if house_edge > 0 else 0.99 / cd
+    if payout <= 1.0:
+        payout = 1.0001
+    return payout
+
+
+def multiplier_for(
+    chance_pct: float,
+    bonus_pct: float,
+    use_house_edge: bool,
+    house_edge: float,
+) -> float:
+    payout = payout_for(chance_pct, house_edge if use_house_edge else 0.0)
+    return 1.0 + (1.0 + bonus_pct / 100.0) / (payout - 1.0)
+
+
+def divisor_by_mul(mul: float, losses: int) -> float:
+    if mul <= 1.0:
+        return float(max(1, losses))
+    total = 0.0
+    term = 1.0
+    for _ in range(losses):
+        total += term
+        term *= mul
+        if not math.isfinite(total):
+            return float("inf")
+    return total
+
+
+def allowed_losses_for(chance_pct: float, alpha: float) -> int:
+    p = _clamp(chance_pct / 100.0, 0.0001, 0.9999)
+    q = 1.0 - p
+    if q >= 1.0:
+        return 999
+    safe_alpha = max(1e-12, min(0.9999, alpha))
+    return max(3, math.ceil(math.log(safe_alpha) / math.log(q)))
+
+
+def random_chance(chance_min: float, chance_max: float) -> float:
+    lo = min(chance_min, chance_max)
+    hi = max(chance_min, chance_max)
+    return _clamp(random.uniform(lo, hi), 0.01, 98.0)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -83,182 +182,390 @@ def create_client(api_key: str, base_url: str) -> StakeClient:
 
 
 # ══════════════════════════════════════════════════════════════════
-# Endpoint: Check Connection Status
+# Live Job Store (for real-time polling)
 # ══════════════════════════════════════════════════════════════════
 
-@app.post("/api/fusion/live/status")
-async def check_status(req: StatusRequest) -> dict[str, Any]:
+_JOBS_LOCK = threading.Lock()
+_LIVE_JOBS: dict[str, dict[str, Any]] = {}
+_MAX_JOBS = 10
+
+
+def _prune_old_jobs() -> None:
+    if len(_LIVE_JOBS) <= _MAX_JOBS:
+        return
+    removable = [jid for jid, j in _LIVE_JOBS.items() if not j["running"]]
+    for jid in removable[: len(_LIVE_JOBS) - _MAX_JOBS]:
+        _LIVE_JOBS.pop(jid, None)
+
+
+# ══════════════════════════════════════════════════════════════════
+# Shared Fusion Live Engine
+# ══════════════════════════════════════════════════════════════════
+
+def _execute_live_fusion(
+    req: RunRequest,
+    job: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
     """
-    Check Stake API connection and return balance.
-    
-    Returns:
-        { ok: true, balance: float, latency: int } or { ok: false, error: str }
+    Execute the Fusion live betting loop (Mode 1 = WAGER, Mode 2 = PROFIT).
+    When `job` is provided, updates `job` after every single bet for real-time polling
+    and respects `job["stop_requested"]` / `job["stop_on_hit"]`.
     """
+    max_rounds = min(max(1, req.rounds), 20000)
+
     try:
         client = create_client(req.apiKey, req.baseUrl)
-        
-        t0 = time.time()
-        ok, msg, lat = client.test_connection()
-        latency_ms = int((time.time() - t0) * 1000)
-        
-        if not ok:
-            return {"ok": False, "error": msg}
-        
-        balance = client.get_currency_balance(req.currency)
-        
-        return {
-            "ok": True,
-            "balance": balance,
-            "latency": latency_ms,
-            "currency": req.currency,
-            "message": f"Connected to {req.baseUrl}",
-        }
-        
-    except StakeAuthError as e:
-        return {"ok": False, "error": f"Auth error: {e}"}
-    except StakeAPIError as e:
-        return {"ok": False, "error": f"API error: {e}"}
-    except Exception as e:
-        return {"ok": False, "error": f"Unexpected error: {e}"}
 
-
-# ══════════════════════════════════════════════════════════════════
-# Endpoint: Run Live Fusion Bot
-# ══════════════════════════════════════════════════════════════════
-
-@app.post("/api/fusion/live/run")
-async def run_live(req: RunRequest) -> dict[str, Any]:
-    """
-    Run live fusion bot for a limited number of rounds.
-    
-    **DANGER: This places REAL bets with REAL money.**
-    
-    Safety limits:
-        - rounds is capped at 50 for manual testing
-        - Each bet is clamped to Stake minimum for currency
-        
-    Returns:
-        { ok: true, rounds, wins, losses, net_pnl, ... } 
-    """
-    # Safety: Cap rounds at 50 for manual testing
-    max_rounds = min(max(1, req.rounds), 50)
-    
-    try:
-        client = create_client(req.apiKey, req.baseUrl)
-        
-        # Verify connection first
         ok, msg, _ = client.test_connection()
         if not ok:
             return {"ok": False, "error": f"Connection failed: {msg}"}
-        
-        # Get starting balance
-        start_balance = client.get_currency_balance(req.currency)
-        if start_balance <= 0:
+
+        api_balance = client.get_currency_balance(req.currency)
+        if api_balance <= 0:
             return {"ok": False, "error": "No balance available"}
-        
-        # ── Fusion Engine Config ──
-        # Use provided config or defaults
-        base_bet = req.baseBet or max(
-            StakeClient.get_currency_min_bet(req.currency),
-            start_balance * 0.001  # 0.1% of balance
+
+        stake_min_bet = StakeClient.get_currency_min_bet(req.currency)
+        min_bet = max(stake_min_bet, req.minBet if req.minBet is not None else stake_min_bet)
+        if api_balance < min_bet:
+            return {"ok": False, "error": f"Balance ({api_balance}) below minimum bet ({min_bet})"}
+
+        main_mode = 1 if req.mode == 1 else 2
+        house_edge = max(0.0, req.houseEdge)
+        enable_vault = bool(req.enableVault)
+
+        if req.autoCalBaseBet is not None:
+            auto_cal_base_bet = req.autoCalBaseBet
+        else:
+            auto_cal_base_bet = False
+
+        manual_base_bet = (
+            req.manualBaseBet
+            if req.manualBaseBet is not None
+            else (req.baseBet if req.baseBet is not None else max(min_bet, api_balance * 0.001))
         )
-        chance = req.chance or 50.0
-        loss_mul = req.lossMul or 1.05
-        stop_profit = req.stopProfit or 0.5  # +50%
-        stop_loss = req.stopLoss or 0.0  # disabled
-        
-        # Validate chance
-        chance = max(0.01, min(98.0, chance))
-        
-        # Validate base bet against minimum
-        min_bet = StakeClient.get_currency_min_bet(req.currency)
-        base_bet = max(base_bet, min_bet)
-        
-        # ── Run Loop ──
-        balance = start_balance
-        bet = base_bet
+
+        if req.autoCalLossMul is not None:
+            auto_cal_loss_mul = req.autoCalLossMul
+        else:
+            auto_cal_loss_mul = False
+
+        manual_loss_mul = (
+            req.manualLossMul
+            if req.manualLossMul is not None
+            else (req.lossMul if req.lossMul is not None else 1.006)
+        )
+
+        chance_fixed = _clamp(
+            req.chanceFixed
+            if req.chanceFixed is not None
+            else (req.chance if req.chance is not None else 0.5),
+            0.01,
+            98.0,
+        )
+        chance_min = _clamp(req.chanceMin, 0.01, 98.0)
+        chance_max = _clamp(req.chanceMax, 0.01, 98.0)
+        wager_chance = _clamp(req.wagerChance, 0.01, 98.0)
+
+        start_balance = api_balance
+        balance = api_balance
+        vault = 0.0
+        session_start = start_balance
+        original_cycle_balance = start_balance
+        cycle_start_balance = start_balance
+        profit_cycle_start = start_balance
+
+        current_mode = "WAGER" if main_mode == 1 else "PROFIT"
+        chance = wager_chance if current_mode == "WAGER" else (
+            chance_min if req.autoChance else chance_fixed
+        )
+        base_bet = min_bet
+        divisor = 1.0
+        loss_mul = manual_loss_mul
+        allowed_losses = max(1, req.allowedLosses)
+
+        consecutive_losses = 0
+        loss_streak = 0
+        max_loss_streak = 0
         wins = 0
         losses = 0
-        total_wagered = 0.0
-        max_loss_streak = 0
-        current_streak = 0
-        rolls = []
+
+        wagered = 0.0
+        wager_cycle_start = start_balance
+        wager_base_bet = min_bet
+        wager_loss_amount = 0.0
+
+        def update_base(active_chance: Optional[float] = None) -> None:
+            nonlocal allowed_losses, loss_mul, divisor, base_bet
+            ref = active_chance if active_chance is not None else (
+                chance_min if req.autoChance else chance_fixed
+            )
+            allowed_losses = (
+                allowed_losses_for(ref, req.riskAlpha)
+                if req.autoCalAllowedLoss
+                else max(1, req.allowedLosses)
+            )
+            use_he = main_mode == 2
+            eff_mul = (
+                multiplier_for(ref, req.riskBonusPct, use_he, house_edge)
+                if req.autoCalLossMul
+                else manual_loss_mul
+            )
+            loss_mul = eff_mul
+            if auto_cal_base_bet:
+                d = divisor_by_mul(eff_mul, allowed_losses)
+                divisor = d
+                capital_base = original_cycle_balance if enable_vault else cycle_start_balance
+                base_bet = max(capital_base / d, min_bet) if (math.isfinite(d) and d > 0) else min_bet
+            else:
+                base_bet = max(manual_base_bet, min_bet)
+                divisor = 1.0
+            if base_bet < min_bet:
+                base_bet = min_bet
+
+        def separate_profit_reset() -> None:
+            nonlocal vault, balance, original_cycle_balance, cycle_start_balance
+            cp = balance - original_cycle_balance
+            if cp > 0:
+                if enable_vault:
+                    vault += cp
+                    balance = original_cycle_balance
+                    cycle_start_balance = original_cycle_balance
+                else:
+                    original_cycle_balance = balance
+                    cycle_start_balance = balance
+
+        def switch_to_wager() -> None:
+            nonlocal current_mode, loss_streak, consecutive_losses
+            nonlocal wager_cycle_start, wager_base_bet, wager_loss_amount, chance, next_bet
+            current_mode = "WAGER"
+            loss_streak = 0
+            consecutive_losses = 0
+            wager_cycle_start = balance
+            wager_base_bet = (
+                max(wager_cycle_start * (req.wagerBetPct / 100.0), min_bet)
+                if auto_cal_base_bet
+                else max(manual_base_bet, min_bet)
+            )
+            wager_loss_amount = 0.0
+            chance = wager_chance
+            next_bet = max(wager_base_bet, min_bet)
+
+        def switch_to_profit() -> None:
+            nonlocal current_mode, loss_streak, consecutive_losses
+            nonlocal profit_cycle_start, cycle_start_balance, chance, next_bet
+            current_mode = "PROFIT"
+            loss_streak = 0
+            consecutive_losses = 0
+            profit_cycle_start = balance
+            cycle_start_balance = balance
+            chance = random_chance(chance_min, chance_max) if req.autoChance else chance_fixed
+            update_base(chance)
+            next_bet = max(base_bet, min_bet)
+
+        if current_mode == "WAGER":
+            wager_base_bet = (
+                max(balance * (req.wagerBetPct / 100.0), min_bet)
+                if auto_cal_base_bet
+                else max(manual_base_bet, min_bet)
+            )
+            next_bet = wager_base_bet
+        else:
+            update_base()
+            next_bet = max(base_bet, min_bet)
+
+        if job is not None:
+            with _JOBS_LOCK:
+                job["start_balance"] = start_balance
+                job["balance"] = balance
+                job["api_balance"] = api_balance
+                job["next_bet"] = next_bet
+                job["current_mode"] = current_mode
+                job["max_rounds"] = max_rounds
+
+        rolls: list[dict[str, Any]] = []
         reason: Optional[str] = None
-        
+
         for rnd in range(1, max_rounds + 1):
-            # Clamp bet to available balance
-            actual_bet = min(bet, balance)
+            if job is not None:
+                with _JOBS_LOCK:
+                    if job["stop_requested"]:
+                        reason = "stopped by user"
+                        break
+
+            actual_bet = min(next_bet, balance)
             if actual_bet < min_bet:
-                # Stop: can't meet minimum bet
                 reason = "balance below minimum bet"
                 break
-            
-            # Place real bet
+
+            bet_chance = _clamp(chance, 0.01, 98.0)
+
             result = client.place_dice_bet(
                 amount=actual_bet,
-                chance=chance,
-                high=True,  # Roll Over (Stake default)
+                chance=bet_chance,
+                high=True,
                 currency=req.currency,
             )
-            
-            pnl = result["round_pnl"]
-            balance = result["balance"]
-            total_wagered += actual_bet
-            
-            if result["won"]:
-                wins += 1
-                current_streak = 0
-                bet = base_bet  # Reset to base after win
-            else:
-                losses += 1
-                current_streak += 1
-                max_loss_streak = max(max_loss_streak, current_streak)
-                # Martingale: multiply bet
-                bet = actual_bet * loss_mul
-            
-            rolls.append({
+
+            pnl = float(result["round_pnl"])
+            api_balance = float(result["balance"])
+            balance = api_balance - vault if enable_vault else api_balance
+            wagered += actual_bet
+            won = bool(result["won"])
+
+            roll_entry = {
                 "round": rnd,
                 "bet": actual_bet,
-                "chance": chance,
-                "roll": result["roll_val"],
-                "won": result["won"],
+                "chance": bet_chance,
+                "roll": float(result["roll_val"]),
+                "won": won,
                 "pnl": pnl,
                 "balance": balance,
-            })
-            
-            # Check stop conditions
-            net_pnl = balance - start_balance
-            if req.stopOnHit and result["won"]:
-                reason = "stop on hit"
+                "vault": vault,
+                "mode": current_mode,
+            }
+            rolls.append(roll_entry)
+
+            if won:
+                wins += 1
+                loss_streak = 0
+                consecutive_losses = 0
+
+                if current_mode == "WAGER":
+                    next_bet = max(wager_base_bet, min_bet)
+                    chance = wager_chance
+                    if main_mode == 1 and req.enableWagerTarget and wagered >= req.wagerTarget:
+                        separate_profit_reset()
+                        reason = "wager target reached"
+                else:
+                    if req.autoChance and req.randomOnWin:
+                        chance = random_chance(chance_min, chance_max)
+                    else:
+                        chance = chance_fixed
+
+                    update_base(chance)
+                    next_bet = max(base_bet, min_bet)
+
+                    if main_mode == 1:
+                        need = wager_loss_amount + (original_cycle_balance * req.recoverProfitPct) / 100.0
+                        gain = balance - profit_cycle_start
+                        if gain >= need:
+                            separate_profit_reset()
+                            switch_to_wager()
+                    else:
+                        cp = balance - original_cycle_balance
+                        if cp > 0:
+                            separate_profit_reset()
+                            update_base(chance)
+                            next_bet = max(base_bet, min_bet)
+            else:
+                losses += 1
+                loss_streak += 1
+                consecutive_losses += 1
+                max_loss_streak = max(max_loss_streak, loss_streak)
+
+                if current_mode == "WAGER":
+                    cycle_loss = wager_cycle_start - balance
+                    loss_pct = (cycle_loss / wager_cycle_start) * 100.0 if wager_cycle_start > 0 else 0.0
+                    if main_mode == 1 and loss_pct >= req.lossCutPct:
+                        wager_loss_amount = cycle_loss
+                        switch_to_profit()
+                    else:
+                        next_bet = max(wager_base_bet, min_bet)
+                        chance = wager_chance
+                else:
+                    if req.autoChance and req.randomOnLose:
+                        chance = random_chance(chance_min, chance_max)
+
+                    use_he = main_mode == 2
+                    mul = (
+                        multiplier_for(chance, req.riskBonusPct, use_he, house_edge)
+                        if req.autoCalLossMul
+                        else manual_loss_mul
+                    )
+                    loss_mul = mul
+
+                    new_bet = actual_bet * mul
+                    if new_bet > balance:
+                        new_bet = balance * 0.9
+                    next_bet = max(new_bet, min_bet)
+
+                    if consecutive_losses >= allowed_losses:
+                        update_base(chance)
+                        consecutive_losses = 0
+                        next_bet = max(base_bet, min_bet)
+
+                    if main_mode == 1:
+                        need = wager_loss_amount + (original_cycle_balance * req.recoverProfitPct) / 100.0
+                        gain = balance - profit_cycle_start
+                        if gain >= need:
+                            separate_profit_reset()
+                            switch_to_wager()
+
+            if next_bet < min_bet:
+                next_bet = min_bet
+
+            # Update roll entry vault in case separate_profit_reset() moved profit to vault
+            roll_entry["vault"] = vault
+            roll_entry["balance"] = balance
+
+            total_pnl = (vault + (balance - original_cycle_balance)) if enable_vault else (balance - session_start)
+            ratio = total_pnl / session_start if session_start > 0 else 0.0
+
+            stop_on_hit = job["stop_on_hit"] if job is not None else req.stopOnHit
+
+            if reason is None:
+                if stop_on_hit and won:
+                    reason = "stop on hit"
+                elif req.stopProfit > 0 and ratio >= req.stopProfit:
+                    reason = "profit target hit"
+                elif req.stopLoss > 0 and ratio <= -req.stopLoss:
+                    reason = "loss limit hit"
+                elif req.stopLossStreak > 0 and loss_streak >= req.stopLossStreak:
+                    reason = "loss streak limit"
+                elif balance < min_bet:
+                    reason = "balance below minimum bet"
+
+            if job is not None:
+                with _JOBS_LOCK:
+                    job["rolls"].append(roll_entry)
+                    job["rounds"] = len(rolls)
+                    job["wins"] = wins
+                    job["losses"] = losses
+                    job["balance"] = balance
+                    job["api_balance"] = api_balance
+                    job["vault"] = vault
+                    job["next_bet"] = next_bet
+                    job["current_mode"] = current_mode
+                    job["total_wagered"] = wagered
+                    job["max_loss_streak"] = max_loss_streak
+                    job["net_pnl"] = api_balance - start_balance
+                    if reason is not None:
+                        job["reason"] = reason
+
+            if reason is not None:
                 break
-            if stop_profit > 0 and net_pnl / start_balance >= stop_profit:
-                reason = "profit target hit"
-                break
-            if stop_loss > 0 and net_pnl / start_balance <= -stop_loss:
-                reason = "loss limit hit"
-                break
-            if balance < min_bet:
-                reason = "balance below minimum bet"
-                break
-        
-        final_balance = balance
+
+        final_balance = api_balance
         net_pnl = final_balance - start_balance
-        
+
         return {
             "ok": True,
             "currency": req.currency,
+            "mode": main_mode,
+            "final_mode": current_mode,
             "rounds": len(rolls),
             "wins": wins,
             "losses": losses,
             "net_pnl": net_pnl,
             "start_balance": start_balance,
             "final_balance": final_balance,
-            "total_wagered": total_wagered,
+            "vault": vault,
+            "total_wagered": wagered,
             "max_loss_streak": max_loss_streak,
             "reason": reason,
-            "rolls": rolls[:20],  # Only first 20 in response
+            "rolls": rolls[:200],
         }
-        
+
     except StakeBetError as e:
         return {"ok": False, "error": f"Bet error: {e}", "error_type": e.error_type}
     except StakeAuthError as e:
@@ -267,6 +574,154 @@ async def run_live(req: RunRequest) -> dict[str, Any]:
         return {"ok": False, "error": f"API error: {e}"}
     except Exception as e:
         return {"ok": False, "error": f"Unexpected error: {e}"}
+
+
+# ══════════════════════════════════════════════════════════════════
+# Endpoints
+# ══════════════════════════════════════════════════════════════════
+
+@app.post("/api/fusion/live/status")
+async def check_status(req: StatusRequest) -> dict[str, Any]:
+    """Check Stake API connection and return balance."""
+    try:
+        client = create_client(req.apiKey, req.baseUrl)
+
+        t0 = time.time()
+        ok, msg, _ = client.test_connection()
+        latency_ms = int((time.time() - t0) * 1000)
+
+        if not ok:
+            return {"ok": False, "error": msg}
+
+        balance = client.get_currency_balance(req.currency)
+
+        return {
+            "ok": True,
+            "balance": balance,
+            "latency": latency_ms,
+            "currency": req.currency,
+            "message": f"Connected to {req.baseUrl}",
+        }
+
+    except StakeAuthError as e:
+        return {"ok": False, "error": f"Auth error: {e}"}
+    except StakeAPIError as e:
+        return {"ok": False, "error": f"API error: {e}"}
+    except Exception as e:
+        return {"ok": False, "error": f"Unexpected error: {e}"}
+
+
+@app.post("/api/fusion/live/run")
+async def run_live(req: RunRequest) -> dict[str, Any]:
+    """Run live fusion bot synchronously (returns when finished)."""
+    return _execute_live_fusion(req)
+
+
+@app.post("/api/fusion/live/start")
+async def start_live_job(req: RunRequest) -> dict[str, Any]:
+    """Start live fusion bot in a background thread for real-time monitor polling."""
+    job_id = uuid.uuid4().hex[:12]
+    max_rounds = min(max(1, req.rounds), 20000)
+
+    job: dict[str, Any] = {
+        "job_id": job_id,
+        "running": True,
+        "stop_requested": False,
+        "stop_on_hit": bool(req.stopOnHit),
+        "currency": req.currency,
+        "mode": 1 if req.mode == 1 else 2,
+        "current_mode": "WAGER" if req.mode == 1 else "PROFIT",
+        "rounds": 0,
+        "max_rounds": max_rounds,
+        "wins": 0,
+        "losses": 0,
+        "start_balance": 0.0,
+        "balance": 0.0,
+        "api_balance": 0.0,
+        "vault": 0.0,
+        "next_bet": 0.0,
+        "net_pnl": 0.0,
+        "total_wagered": 0.0,
+        "max_loss_streak": 0,
+        "reason": None,
+        "error": None,
+        "rolls": [],
+    }
+
+    with _JOBS_LOCK:
+        _prune_old_jobs()
+        _LIVE_JOBS[job_id] = job
+
+    def _runner() -> None:
+        res = _execute_live_fusion(req, job=job)
+        with _JOBS_LOCK:
+            job["running"] = False
+            if not res.get("ok"):
+                job["error"] = res.get("error") or "Live run failed"
+            else:
+                job["reason"] = res.get("reason")
+
+    thread = threading.Thread(target=_runner, daemon=True)
+    thread.start()
+
+    return {"ok": True, "jobId": job_id}
+
+
+@app.get("/api/fusion/live/job/{job_id}")
+async def get_live_job(job_id: str, after: int = 0) -> dict[str, Any]:
+    """Poll live job progress and rolls with round > after."""
+    with _JOBS_LOCK:
+        job = _LIVE_JOBS.get(job_id)
+        if job is None:
+            return {"ok": False, "error": f"Unknown job: {job_id}"}
+
+        new_rolls = [r for r in job["rolls"] if r["round"] > after]
+        return {
+            "ok": True,
+            "jobId": job_id,
+            "running": job["running"],
+            "stopRequested": job["stop_requested"],
+            "currency": job["currency"],
+            "mode": job["mode"],
+            "currentMode": job["current_mode"],
+            "rounds": job["rounds"],
+            "maxRounds": job["max_rounds"],
+            "wins": job["wins"],
+            "losses": job["losses"],
+            "startBalance": job["start_balance"],
+            "balance": job["balance"],
+            "apiBalance": job["api_balance"],
+            "vault": job["vault"],
+            "nextBet": job["next_bet"],
+            "netPnl": job["net_pnl"],
+            "totalWagered": job["total_wagered"],
+            "maxLossStreak": job["max_loss_streak"],
+            "reason": job["reason"],
+            "error": job["error"],
+            "newRolls": new_rolls,
+        }
+
+
+@app.post("/api/fusion/live/stop/{job_id}")
+async def stop_live_job(job_id: str) -> dict[str, Any]:
+    """Request a running live job to stop after the current bet."""
+    with _JOBS_LOCK:
+        job = _LIVE_JOBS.get(job_id)
+        if job is None:
+            return {"ok": False, "error": f"Unknown job: {job_id}"}
+        job["stop_requested"] = True
+        return {"ok": True, "jobId": job_id}
+
+
+@app.post("/api/fusion/live/stop-on-hit/{job_id}")
+async def update_live_stop_on_hit(job_id: str, req: StopOnHitRequest) -> dict[str, Any]:
+    """Toggle stopOnHit on a running live job."""
+    with _JOBS_LOCK:
+        job = _LIVE_JOBS.get(job_id)
+        if job is None:
+            return {"ok": False, "error": f"Unknown job: {job_id}"}
+        job["stop_on_hit"] = bool(req.stopOnHit)
+        return {"ok": True, "jobId": job_id, "stopOnHit": job["stop_on_hit"]}
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -284,14 +739,10 @@ async def health() -> dict[str, str]:
 
 if __name__ == "__main__":
     import uvicorn
-    # Force UTF-8 for Windows console
-    import sys
-    if sys.stdout.encoding != 'utf-8':
-        sys.stdout.reconfigure(encoding='utf-8')
-    if sys.stderr.encoding != 'utf-8':
-        sys.stderr.reconfigure(encoding='utf-8')
-    
-    port = int(os.environ.get("DASHBOARD_API_PORT", "7374"))
-    print(f"Dice Dashboard Live API running on http://localhost:{port}")
-    print("WARNING: LIVE MODE - Real money betting enabled!")
+    if sys.stdout.encoding != "utf-8":
+        sys.stdout.reconfigure(encoding="utf-8")
+    if sys.stderr.encoding != "utf-8":
+        sys.stderr.reconfigure(encoding="utf-8")
+
+    port = int(os.environ.get("DASHBOARD_API_PORT", 7374))
     uvicorn.run(app, host="127.0.0.1", port=port)
