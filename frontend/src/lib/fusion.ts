@@ -46,6 +46,33 @@ export type FusionConfig = {
   // Optional: Live API settings (not used in simulation)
   currency?: string // pol, trx, usdt, ltc, doge, btc
   baseUrl?: string // https://stake.bz, https://stake.com, ...
+  
+  // Session history tracking
+  sessionId: string
+  sessionStart: string
+  lastActive: string
+}
+
+// Function to create a new session with unique ID and timestamps
+export function createNewSession(): FusionConfig {
+  const now = new Date().toISOString().replace("+00:00", "Z");
+  return {
+    ...DEFAULT_FUSION,
+    sessionId: `session-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+    sessionStart: now,
+    lastActive: now
+  };
+}
+
+// Function to reset session
+export function resetSession(currentConfig: FusionConfig): FusionConfig {
+  const now = new Date().toISOString().replace("+00:00", "Z");
+  return {
+    ...currentConfig,
+    sessionId: `session-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+    sessionStart: now,
+    lastActive: now
+  };
 }
 
 // Values mirror config/fusion.env (SSOT for the fusion engines).
@@ -485,6 +512,35 @@ export function stepFusion(s: FusionState, cfg: FusionConfig): string | null {
   s.balance += pnl
   s.wagered += bet
 
+  // Create bet record for history
+  const betRecord = {
+    id: `sim-${++rollId}`,
+    timestamp: new Date().toISOString().replace("+00:00", "Z"),
+    mode: "SIM",
+    balance: s.balance,
+    bet: bet,
+    chance: chance,
+    multiplier: payout,
+    round: s.round,
+    won: win,
+    pnl: pnl,
+    vault: s.vault,
+    note: `Round ${s.round} in ${s.mode} mode`,
+    sessionId: cfg.sessionId,
+    sessionStart: cfg.sessionStart,
+    lastActive: new Date().toISOString().replace("+00:00", "Z")
+  };
+  
+  // Send bet record to backend for storage
+  fetch('/api/fusion/history', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(betRecord)
+  }).catch(error => {
+    console.error('Failed to save bet record to history:', error);
+  });
+  
+  // Create roll entry for the UI
   const record: FusionRoll = {
     id: ++rollId,
     round: s.round,

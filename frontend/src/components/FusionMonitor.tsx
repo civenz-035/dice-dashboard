@@ -343,6 +343,36 @@ const FusionMonitor = () => {
       return
     }
     if (stopOnHitRef.current && s.lastRoll?.win) finish('stop on hit')
+    
+    // Record the bet in history for SIM mode
+    if (modeRef.current === 'sim' && s.lastRoll) {
+      const betRecord = {
+        id: `sim-${s.lastRoll.id}`,
+        timestamp: new Date().toISOString().replace("+00:00", "Z"),
+        mode: "SIM",
+        balance: s.lastRoll.balance,
+        bet: s.lastRoll.bet,
+        chance: s.lastRoll.chance,
+        multiplier: s.lastRoll.payout,
+        round: s.lastRoll.round,
+        won: s.lastRoll.win,
+        pnl: s.lastRoll.pnl,
+        vault: s.lastRoll.vault,
+        note: `Round ${s.lastRoll.round} in ${s.lastRoll.mode} mode`,
+        sessionId: cfg.sessionId,
+        sessionStart: cfg.sessionStart,
+        lastActive: new Date().toISOString().replace("+00:00", "Z")
+      };
+      
+      // Send bet record to backend for storage
+      fetch('/api/fusion/history', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(betRecord)
+      }).catch(error => {
+        console.error('Failed to save bet record to history:', error);
+      });
+    }
   }, [finish])
 
   const startTimer = useCallback(() => {

@@ -6,8 +6,9 @@ import FusionPanel from './components/FusionPanel'
 import LiveMonitor from './components/LiveMonitor'
 import Calculator from './components/Calculator'
 import SettingsPanel from './components/SettingsPanel'
+import HistoryPanel from './components/HistoryPanel'
 
-export type TabType = 'config' | 'fusion' | 'monitor' | 'calc' | 'settings'
+export type TabType = 'config' | 'fusion' | 'monitor' | 'calc' | 'history' | 'settings'
 
 function App() {
   const [activeTab, setActiveTab] = useState<TabType>('config')
@@ -23,6 +24,7 @@ function App() {
         {activeTab === 'fusion' && <FusionPanel />}
         {activeTab === 'monitor' && <LiveMonitor />}
         {activeTab === 'calc' && <Calculator />}
+        {activeTab === 'history' && <HistoryPanel />}
         {activeTab === 'settings' && <SettingsPanel />}
       </main>
 

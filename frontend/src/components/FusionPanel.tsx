@@ -8,6 +8,8 @@ import {
   saveFusionConfig,
   saveFusionConfigToEnv,
   syncFusionConfigFromEnv,
+  createNewSession,
+  resetSession
 } from '../lib/fusion'
 import {
   type Strategy,
@@ -108,7 +110,11 @@ const GROUPS = [
 // ══════════════════════════════════════════════════════════════════
 
 const FusionPanel = () => {
-  const [config, setConfig] = useState<FusionConfig>(() => loadFusionConfig() ?? DEFAULT_FUSION)
+  // Initialize with new session
+  const [config, setConfig] = useState<FusionConfig>(() => {
+    const savedConfig = loadFusionConfig();
+    return savedConfig ? savedConfig : createNewSession();
+  });
   const [activeGroup, setActiveGroup] = useState('core')
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
 
@@ -267,8 +273,11 @@ const FusionPanel = () => {
     const modeLabel = config.mainMode === 1 ? '1 (WAGER)' : '2 (PROFIT)'
     if (
       !confirm(
-        `LIVE MODE: place up to ${rounds} REAL bets in ${currency.toUpperCase()}?\n\n` +
-          `Mode: ${modeLabel}\nThis uses real money.`,
+        `LIVE MODE: place up to ${rounds} REAL bets in ${currency.toUpperCase()}?
+
+` +
+          `Mode: ${modeLabel}
+This uses real money.`,
       )
     ) {
       return
@@ -411,7 +420,7 @@ const FusionPanel = () => {
     if (!clean) {
       setStrategyNotice({
         kind: 'error',
-        text: 'ใส่ชื่อ strategy ก่อน (1-60 ตัวอักษร, ห้ามมี / หรือ \\)',
+        text: 'ใส่ชื่อ strategy ก่อน (1-60 ตัวอักษร, ห้ามมี / หรือ \)',
       })
       return
     }
@@ -862,6 +871,19 @@ const FusionPanel = () => {
               className="px-3 py-1.5 rounded-lg border border-border text-xs text-muted hover:text-text hover:border-accent transition"
             >
               Reset
+            </button>
+            <button
+              onClick={() => {
+                const newConfig = resetSession(config);
+                setConfig(newConfig);
+                saveFusionConfig(newConfig);
+                void flushFileSave(newConfig);
+                setLastSaved(new Date());
+              }}
+              className="px-3 py-1.5 rounded-lg border border-border text-xs text-muted hover:text-text hover:border-accent transition"
+              title="Reset session (clear history and create new session ID)"
+            >
+              Reset Session
             </button>
           </div>
         </div>
