@@ -54,6 +54,12 @@ export type FusionConfig = {
 }
 
 // Function to create a new session with unique ID and timestamps
+type SessionData = {
+  sessionId: string
+  sessionStart: string
+  lastActive: string
+}
+
 export function createNewSession(): FusionConfig {
   const now = new Date().toISOString().replace("+00:00", "Z");
   return {
@@ -121,6 +127,11 @@ export const DEFAULT_FUSION: FusionConfig = {
   // Optional live API (not used in simulation, but stored for UI completeness)
   currency: 'pol', // STAKE_CURRENCY
   baseUrl: 'https://stake.bz', // STAKE_BASE_URL
+  
+  // Session history tracking
+  sessionId: 'default-session-id',
+  sessionStart: new Date().toISOString(),
+  lastActive: new Date().toISOString(),
 }
 
 export const FUSION_KEY = 'dice-lab-fusion-config'

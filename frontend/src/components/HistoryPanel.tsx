@@ -89,7 +89,7 @@ const HistoryPanel = () => {
               </tr>
             </thead>
             <tbody>
-              {betHistory.map((record, index) => (
+              {betHistory.map((record) => (
                 <tr key={record.id} className="border-b hover:bg-gray-800/50">
                   <td className="p-2">{formatTimestamp(record.timestamp)}</td>
                   <td className="p-2">{record.mode}</td>
