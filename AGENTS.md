@@ -114,7 +114,8 @@ Python 3.14.x.
 - `~/dice-lab/config/fusion.env` on the phone is the LIVE SSOT (33 writable
   keys). The 💎 Fusion tab writes it through `POST /api/fusion/config`
   (whitelisted keys, atomic rewrite, skips no-ops, rejects `*_API_KEY`/`TOKEN`/
-  `SECRET`). Monitor force-re-reads it before SIM and LIVE.
+  `SECRET`). `config/strategies.json` (named Fusion snapshots) sits beside it
+  and is served by `/api/fusion/strategies`; the browser keeps an offline copy. Monitor force-re-reads it before SIM and LIVE.
 - The tracked `config/fusion.env` (repo/PC) keeps `STAKE_API_KEY` empty on
   purpose. The key is never stored — it is pasted into the LIVE bar per session.
 - Backup: `scp -P 8022 -i ~/.ssh/dice-termux u0_a331@100.110.26.16:~/dice-lab/config/fusion.env config/fusion.env.phone-YYYYMMDD`

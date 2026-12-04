@@ -9,6 +9,15 @@ import {
   saveFusionConfigToEnv,
   syncFusionConfigFromEnv,
 } from '../lib/fusion'
+import {
+  type Strategy,
+  cleanStrategyName,
+  configFingerprint,
+  deleteStrategy,
+  fetchStrategies,
+  loadLocalStrategies,
+  saveStrategy,
+} from '../lib/strategies'
 
 // ══════════════════════════════════════════════════════════════════
 // FUSION CONFIG - SSOT from config/fusion.env
@@ -115,6 +124,17 @@ const FusionPanel = () => {
     message?: string
   }>({ status: 'idle' })
   const fileSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // ── Named strategies (config/strategies.json, localStorage fallback) ──
+  const [strategies, setStrategies] = useState<Strategy[]>(() => loadLocalStrategies())
+  const [activeStrategy, setActiveStrategy] = useState<string | null>(null)
+  const [strategyName, setStrategyName] = useState('')
+  const [strategyPath, setStrategyPath] = useState<string | null>(null)
+  const [strategyBusy, setStrategyBusy] = useState(false)
+  const [strategyNotice, setStrategyNotice] = useState<{
+    kind: 'ok' | 'error' | 'offline'
+    text: string
+  } | null>(null)
 
   const persistToFile = async (cfg: FusionConfig) => {
     setFileState({ status: 'saving' })
@@ -316,6 +336,7 @@ const FusionPanel = () => {
     saveFusionConfig(newConfig)
     void flushFileSave(newConfig)
     setActiveGroup('core')
+    setActiveStrategy(null)
     setLastSaved(new Date())
   }
 
@@ -329,8 +350,111 @@ const FusionPanel = () => {
     setConfig(DEFAULT_FUSION)
     saveFusionConfig(DEFAULT_FUSION)
     void flushFileSave(DEFAULT_FUSION)
+    setActiveStrategy(null)
     setLastSaved(new Date())
   }
+
+  // ══════════════════════════════════════════════════════════════════
+  // NAMED STRATEGIES
+  // ══════════════════════════════════════════════════════════════════
+
+  const applyStrategyResult = (result: {
+    ok: boolean
+    strategies: Strategy[]
+    path?: string
+    error?: string
+    offline?: boolean
+  }) => {
+    setStrategies(result.strategies)
+    if (result.path) setStrategyPath(result.path)
+    if (result.offline) {
+      setStrategyNotice({
+        kind: 'offline',
+        text: `⚠ backend ไม่ตอบ — เก็บไว้ใน browser นี้ก่อน (${result.error ?? 'offline'})`,
+      })
+    }
+  }
+
+  const refreshStrategies = async () => {
+    setStrategyBusy(true)
+    const result = await fetchStrategies()
+    setStrategyBusy(false)
+    applyStrategyResult(result)
+    if (result.ok) {
+      setStrategyNotice(
+        result.strategies.length
+          ? { kind: 'ok', text: `โหลด ${result.strategies.length} strategy จาก ${result.path ?? 'backend'}` }
+          : { kind: 'ok', text: 'ยังไม่มี strategy — ตั้งค่าแล้วกด Save current' },
+      )
+    }
+  }
+
+  useEffect(() => {
+    void refreshStrategies()
+    // Once per mount; the Reload button refreshes on demand.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /** Apply a saved snapshot to the UI and write it to fusion.env (the SSOT). */
+  const applyStrategy = (strategy: Strategy) => {
+    const newConfig: FusionConfig = { ...DEFAULT_FUSION, ...strategy.config }
+    setConfig(newConfig)
+    saveFusionConfig(newConfig)
+    void flushFileSave(newConfig)
+    setActiveStrategy(strategy.name)
+    setLastSaved(new Date())
+    setStrategyNotice({ kind: 'ok', text: `โหลด strategy “${strategy.name}” → fusion.env` })
+  }
+
+  const handleSaveStrategy = async () => {
+    const clean = cleanStrategyName(strategyName)
+    if (!clean) {
+      setStrategyNotice({
+        kind: 'error',
+        text: 'ใส่ชื่อ strategy ก่อน (1-60 ตัวอักษร, ห้ามมี / หรือ \\)',
+      })
+      return
+    }
+    const exists = strategies.some((s) => s.name === clean)
+    if (
+      exists &&
+      !confirm(`มี strategy ชื่อ “${clean}” อยู่แล้ว — เขียนทับด้วยค่าปัจจุบัน?`)
+    ) {
+      return
+    }
+    setStrategyBusy(true)
+    const result = await saveStrategy(clean, config)
+    setStrategyBusy(false)
+    applyStrategyResult(result)
+    if (result.ok || result.offline) {
+      setActiveStrategy(clean)
+      setStrategyName('')
+    }
+    if (result.ok) {
+      setStrategyNotice({ kind: 'ok', text: `บันทึก strategy “${clean}” แล้ว` })
+    } else if (!result.offline) {
+      setStrategyNotice({ kind: 'error', text: result.error ?? 'บันทึกไม่สำเร็จ' })
+    }
+  }
+
+  const handleDeleteStrategy = async (name: string) => {
+    if (!confirm(`ลบ strategy “${name}”? (ไม่กระทบ fusion.env)`)) return
+    setStrategyBusy(true)
+    const result = await deleteStrategy(name)
+    setStrategyBusy(false)
+    applyStrategyResult(result)
+    if (activeStrategy === name) setActiveStrategy(null)
+    if (result.ok) {
+      setStrategyNotice({ kind: 'ok', text: `ลบ strategy “${name}” แล้ว` })
+    } else if (!result.offline) {
+      setStrategyNotice({ kind: 'error', text: result.error ?? 'ลบไม่สำเร็จ' })
+    }
+  }
+
+  const activeStrategyObj = strategies.find((s) => s.name === activeStrategy) ?? null
+  const strategyDirty =
+    activeStrategyObj !== null &&
+    configFingerprint(config) !== configFingerprint(activeStrategyObj.config)
 
   // ══════════════════════════════════════════════════════════════════
   // FIELD RENDERERS
@@ -769,9 +893,115 @@ const FusionPanel = () => {
           )}
         </div>
 
+        {/* ── Named strategies (saved snapshots) ─────────────────── */}
+        <div className="mt-3 rounded-xl border border-border bg-surface/40 p-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] uppercase tracking-wide text-muted mr-1">
+              My strategies
+            </span>
+
+            {strategies.length === 0 && (
+              <span className="text-[11px] text-muted">
+                ยังไม่มี — ตั้งค่าให้ถูกใจแล้วตั้งชื่อแล้วกด Save current
+              </span>
+            )}
+
+            {strategies.map((strategy) => {
+              const isActive = strategy.name === activeStrategy
+              return (
+                <span
+                  key={strategy.name}
+                  className={`inline-flex items-center rounded-lg border text-xs transition-colors ${
+                    isActive
+                      ? 'border-accent bg-accent/15 text-accent'
+                      : 'border-border bg-surface/60 text-muted hover:border-accent hover:text-accent'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => applyStrategy(strategy)}
+                    title={`โหลด “${strategy.name}” ลง fusion.env`}
+                    className="pl-2.5 pr-1 py-1.5"
+                  >
+                    {isActive ? '● ' : ''}
+                    {strategy.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteStrategy(strategy.name)}
+                    disabled={strategyBusy}
+                    title={`ลบ “${strategy.name}”`}
+                    className="pr-2 pl-1 py-1.5 opacity-60 hover:opacity-100 hover:text-danger disabled:opacity-30"
+                  >
+                    ×
+                  </button>
+                </span>
+              )
+            })}
+
+            <button
+              type="button"
+              onClick={() => void refreshStrategies()}
+              disabled={strategyBusy}
+              title="อ่าน config/strategies.json ใหม่"
+              className="ml-auto px-2 py-1 rounded-lg border border-border text-[11px] text-muted hover:text-accent hover:border-accent transition disabled:opacity-40"
+            >
+              {strategyBusy ? '…' : '⟳'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+            <input
+              value={strategyName}
+              onChange={(e) => setStrategyName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleSaveStrategy()
+              }}
+              placeholder="ชื่อ strategy เช่น Vault-5%"
+              maxLength={60}
+              className="flex-1 min-w-[160px] bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-text placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
+            />
+            <button
+              type="button"
+              onClick={() => void handleSaveStrategy()}
+              disabled={strategyBusy}
+              className="px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold hover:brightness-110 disabled:opacity-40 transition"
+              title="บันทึกค่าปัจจุบันทั้งชุดเป็น strategy นี้"
+            >
+              💾 Save current
+            </button>
+
+            {strategyDirty && (
+              <span className="text-[10px] text-warning">
+                ● แก้จาก “{activeStrategy}” แล้ว — กด Save current เพื่อทับ
+              </span>
+            )}
+            {!strategyDirty && strategyNotice && (
+              <span
+                className={`text-[10px] ${
+                  strategyNotice.kind === 'error'
+                    ? 'text-danger'
+                    : strategyNotice.kind === 'offline'
+                    ? 'text-warning'
+                    : 'text-success'
+                }`}
+              >
+                {strategyNotice.text}
+              </span>
+            )}
+          </div>
+
+          <div className="text-[10px] text-muted mt-1.5">
+            เก็บที่ <span className="font-mono">{strategyPath ?? 'config/strategies.json'}</span>{' '}
+            · โหลดแล้วเขียนลง <span className="font-mono">fusion.env</span> ทันที
+          </div>
+        </div>
+
         {/* ── Presets ────────────────────────────────────────────── */}
         <div className="flex flex-wrap items-center gap-1.5 mt-3">
-          <span className="text-[10px] uppercase tracking-wide text-muted mr-1">Presets</span>
+          <span className="text-[10px] uppercase tracking-wide text-muted mr-1">
+            Built-in
+          </span>
           {PRESETS.map((preset) => (
             <button
               key={preset.name}

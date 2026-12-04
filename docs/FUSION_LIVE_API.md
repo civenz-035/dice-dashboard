@@ -166,6 +166,43 @@ The panel debounces edits ~600 ms, the **Save → fusion.env** button writes
 immediately, and presets/reset write immediately. Status shows
 `saving… / Saved <time> / error`.
 
+### Named strategies
+
+A **strategy** is a named snapshot of the full `FusionConfig`. It is stored in
+`config/strategies.json` beside `fusion.env` (same directory → same backup,
+`termux-sync.sh` never touches it), and mirrored in the browser's
+`localStorage` as an offline fallback.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/fusion/strategies` | List `{ name, createdAt, updatedAt, config }` |
+| `POST` | `/api/fusion/strategies` | Upsert `{ "name": "...", "config": { ... } }` |
+| `DELETE` | `/api/fusion/strategies/{name}` | Delete by name (URL-encoded) |
+
+Behaviour:
+
+- The name is the key: posting an existing name updates it.
+- Values pass through the same whitelist/sanitizer as `fusion.env`, so
+  `STAKE_API_KEY` and unknown fields can never be stored.
+- Names are 1–60 chars and cannot contain `/` or `\`.
+- Writes are atomic; a missing/corrupt file reads as an empty list.
+- All three responses include the full `strategies` list, so the UI updates
+  without a second request.
+
+In the 💎 Fusion tab, **💾 Save current** stores the values on screen under the
+typed name; clicking a chip loads that snapshot **and writes it to
+`fusion.env`** (the engine's SSOT), so the next SIM/LIVE round uses it. A
+`● modified` hint appears when the form drifts from the loaded strategy.
+If `/api` is down, saves go to `localStorage` + a pending queue and are pushed
+on the next successful **⟳** refresh.
+
+```bash
+curl -s https://32-236-222-3.sslip.io/api/fusion/strategies
+curl -s -X POST https://32-236-222-3.sslip.io/api/fusion/strategies \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Vault-5%","config":{"mainMode":2,"enableVault":true}}'
+```
+
 ### `POST /api/fusion/live/status`
 
 Request:

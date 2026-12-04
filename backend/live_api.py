@@ -6,6 +6,9 @@ Proxies requests to lib/stake_api.py for real Stake betting using the Fusion eng
 Endpoints:
   GET  /api/fusion/config                - Read FusionConfig from config/fusion.env
   POST /api/fusion/config                - Write non-secret FusionConfig into config/fusion.env
+  GET  /api/fusion/strategies            - List named strategy snapshots
+  POST /api/fusion/strategies            - Create/overwrite a named strategy
+  DELETE /api/fusion/strategies/{name}   - Delete a named strategy
   POST /api/fusion/live/status           - Check API connection + get balance
   POST /api/fusion/live/run              - Run live fusion bot (blocking, returns on finish)
   POST /api/fusion/live/start            - Start live fusion bot in background (returns jobId)
@@ -16,6 +19,7 @@ Endpoints:
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import random
@@ -25,6 +29,7 @@ import tempfile
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -465,6 +470,117 @@ def write_fusion_env(updates: dict[str, Any]) -> dict[str, Any]:
                 pass
     return {"written": len(clean), "valid": len(accepted), "path": path}
 
+
+
+# ══════════════════════════════════════════════════════════════════
+# Named strategies — config/strategies.json next to fusion.env
+# ══════════════════════════════════════════════════════════════════
+# A "strategy" is a full, named FusionConfig snapshot. It lives beside
+# fusion.env so it follows the same backups and is shared by every device
+# that talks to this API. Loading one still writes fusion.env, which stays
+# the engine's SSOT.
+
+_STRATEGIES_LOCK = threading.Lock()
+_STRATEGY_NAME_MAX = 60
+_STRATEGY_NAME_BAD = ("/", "\\")
+
+
+def strategies_path() -> Path:
+    """Named-strategy store beside fusion.env (same directory, same backup)."""
+    return fusion_env_path().parent / "strategies.json"
+
+
+def _clean_strategy_name(name: Any) -> Optional[str]:
+    text = str(name or "").strip()
+    if not text or len(text) > _STRATEGY_NAME_MAX:
+        return None
+    if any(ord(ch) < 32 for ch in text) or any(bad in text for bad in _STRATEGY_NAME_BAD):
+        return None
+    return text
+
+
+def sanitize_strategy_config(raw: Any) -> dict[str, Any]:
+    """Keep only whitelisted, non-secret fusion fields with valid values."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for field, key, kind in _FUSION_ENV_MAP:
+        if field not in raw or _is_secret_key(key):
+            continue
+        formatted = _format_env_value(field, raw[field])
+        if formatted is None:
+            continue
+        if kind == "bool":
+            out[field] = formatted == "1"
+        elif kind == "int":
+            out[field] = int(formatted)
+        elif kind == "float":
+            out[field] = float(formatted)
+        else:
+            out[field] = formatted
+    return out
+
+
+def _read_strategies() -> list[dict[str, Any]]:
+    """Read the store, tolerating a missing or corrupt file (returns [])."""
+    path = strategies_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    items = data.get("strategies") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = _clean_strategy_name(item.get("name"))
+        config = sanitize_strategy_config(item.get("config"))
+        if not name or not config:
+            continue
+        out.append(
+            {
+                "name": name,
+                "createdAt": str(item.get("createdAt") or ""),
+                "updatedAt": str(item.get("updatedAt") or ""),
+                "config": config,
+            }
+        )
+    return out
+
+
+def _write_strategies(items: list[dict[str, Any]]) -> Path:
+    """Atomically rewrite the store so a crash cannot truncate it."""
+    path = strategies_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(
+        {"version": 1, "strategies": items}, ensure_ascii=False, indent=2
+    )
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    fd, tmp_path = tempfile.mkstemp(prefix=".strategies_", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(payload + "\n")
+        os.replace(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+    return path
+
+
+def _strategies_display_path(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(REPO_ROOT).as_posix()
+    except (ValueError, OSError):
+        return str(path)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -1094,6 +1210,90 @@ async def update_fusion_config(payload: dict[str, Any]) -> dict[str, Any]:
         "mtime": mtime,
         "written": written,
         "config": fusion_config_from_env(env),
+    }
+
+
+# ══════════════════════════════════════════════════════════════════
+# Named strategies — config/strategies.json
+# ══════════════════════════════════════════════════════════════════
+
+@app.get("/api/fusion/strategies")
+async def list_fusion_strategies() -> dict[str, Any]:
+    """List saved strategy snapshots (full, non-secret FusionConfig)."""
+    with _STRATEGIES_LOCK:
+        items = _read_strategies()
+    return {
+        "ok": True,
+        "path": _strategies_display_path(strategies_path()),
+        "strategies": items,
+    }
+
+
+@app.post("/api/fusion/strategies")
+async def save_fusion_strategy(payload: dict[str, Any]) -> dict[str, Any]:
+    """Create or overwrite one named strategy.
+
+    Name is the key, so saving with an existing name is an update. Values
+    are filtered through the same whitelist as fusion.env, so secrets can
+    never end up in the store.
+    """
+    body = payload if isinstance(payload, dict) else {}
+    name = _clean_strategy_name(body.get("name"))
+    config = sanitize_strategy_config(body.get("config"))
+    if not name:
+        return {
+            "ok": False,
+            "error": "Strategy name is required (1-60 chars, no slashes)",
+        }
+    if not config:
+        return {"ok": False, "error": "No writable fusion config values supplied"}
+
+    now = _now_iso()
+    with _STRATEGIES_LOCK:
+        items = _read_strategies()
+        existing = next((item for item in items if item["name"] == name), None)
+        if existing is not None:
+            existing["config"] = config
+            existing["updatedAt"] = now
+            existing["createdAt"] = existing.get("createdAt") or now
+        else:
+            items.insert(
+                0,
+                {"name": name, "createdAt": now, "updatedAt": now, "config": config},
+            )
+        path = _write_strategies(items)
+        saved = next(item for item in items if item["name"] == name)
+
+    return {
+        "ok": True,
+        "path": _strategies_display_path(path),
+        "strategy": saved,
+        "strategies": items,
+    }
+
+
+@app.delete("/api/fusion/strategies/{name}")
+async def delete_fusion_strategy(name: str) -> dict[str, Any]:
+    """Delete one strategy by name. Missing names are reported, not fatal."""
+    clean = _clean_strategy_name(name)
+    if not clean:
+        return {"ok": False, "error": "Invalid strategy name"}
+
+    with _STRATEGIES_LOCK:
+        items = _read_strategies()
+        remaining = [item for item in items if item["name"] != clean]
+        if len(remaining) == len(items):
+            return {
+                "ok": False,
+                "error": f"Strategy not found: {clean}",
+                "strategies": items,
+            }
+        path = _write_strategies(remaining)
+
+    return {
+        "ok": True,
+        "path": _strategies_display_path(path),
+        "strategies": remaining,
     }
 
 
