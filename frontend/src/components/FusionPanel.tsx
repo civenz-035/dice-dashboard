@@ -1,9 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { StableNumberInput } from './StableInput'
 import {
   type FusionConfig,
+  type FusionEnvSource,
   DEFAULT_FUSION,
   loadFusionConfig,
   saveFusionConfig,
+  syncFusionConfigFromEnv,
 } from '../lib/fusion'
 
 // ══════════════════════════════════════════════════════════════════
@@ -98,6 +101,34 @@ const FusionPanel = () => {
   const [config, setConfig] = useState<FusionConfig>(() => loadFusionConfig() ?? DEFAULT_FUSION)
   const [activeGroup, setActiveGroup] = useState('core')
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
+
+  // ── config/fusion.env sync (SSOT) ──
+  const [envSource, setEnvSource] = useState<FusionEnvSource | null>(null)
+  const [envError, setEnvError] = useState<string | null>(null)
+  const [syncing, setSyncing] = useState(false)
+  const syncedOnce = useRef(false)
+
+  const syncFromFile = async (force = false) => {
+    setSyncing(true)
+    setEnvError(null)
+    const source = await syncFusionConfigFromEnv(force)
+    setSyncing(false)
+    if (!source) {
+      setEnvError('⚠ config/fusion.env unreachable — using browser values')
+      return
+    }
+    setEnvSource(source)
+    setConfig(source.config)
+    setLastSaved(null)
+  }
+
+  useEffect(() => {
+    if (syncedOnce.current) return
+    syncedOnce.current = true
+    void syncFromFile(false)
+    // Runs once per mount; the lib caches the file for the session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // ── Live API state (API key stays in memory only, never persisted) ──
   const [apiKey, setApiKey] = useState('')
@@ -285,11 +316,10 @@ const FusionPanel = () => {
   }) => (
     <Field label={label} hint={hint}>
       <div className="relative">
-        <input
-          type="number"
+        <StableNumberInput
           value={value}
           step={step}
-          onChange={(e) => onChange(Number(e.target.value))}
+          onChange={onChange}
           className="w-full bg-background border border-border rounded-lg px-2.5 py-2 text-xs font-mono text-text focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 pr-7"
         />
         {suffix && (
@@ -634,6 +664,14 @@ const FusionPanel = () => {
               </span>
             )}
             <button
+              onClick={() => void syncFromFile(true)}
+              disabled={syncing}
+              title={envSource ? `Reload ${envSource.path}` : 'Read config/fusion.env'}
+              className="px-3 py-1.5 rounded-lg border border-border text-xs text-muted hover:text-accent hover:border-accent transition disabled:opacity-50"
+            >
+              {syncing ? 'Loading…' : '⟳ fusion.env'}
+            </button>
+            <button
               onClick={handleSave}
               className="px-4 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold hover:brightness-110 transition"
             >
@@ -646,6 +684,22 @@ const FusionPanel = () => {
               Reset
             </button>
           </div>
+        </div>
+
+        {/* ── SSOT source (config/fusion.env) ────────────────────── */}
+        <div className="mt-1.5 text-[10px]">
+          {envSource ? (
+            <span className="text-success">
+              ✓ Loaded from <span className="font-mono">{envSource.path}</span>
+              {envSource.mtime
+                ? ` · ${new Date(envSource.mtime * 1000).toLocaleString()}`
+                : ''}
+            </span>
+          ) : (
+            <span className={envError ? 'text-danger' : 'text-muted'}>
+              {envError ?? 'Loading config/fusion.env…'}
+            </span>
+          )}
         </div>
 
         {/* ── Presets ────────────────────────────────────────────── */}
@@ -707,7 +761,9 @@ const FusionPanel = () => {
         </div>
 
         <p className="text-[10px] text-muted mt-3">
-          Changes save to this browser automatically · same values the simulator runs with
+          Edits save to this browser · ⟳ fusion.env reloads the SSOT file · run
+          <span className="font-mono"> python bin/set-config.py --file config/fusion.env KEY=VALUE </span>
+          to write the file itself
         </p>
       </div>
     </div>

@@ -116,6 +116,68 @@ export function saveFusionConfig(cfg: FusionConfig): void {
   }
 }
 
+// ── SSOT sync: config/fusion.env → dashboard ───────────────────────
+// The file is the source of truth for both engines, so the dashboard
+// pulls it through the backend (GET /api/fusion/config) instead of
+// relying on the hardcoded DEFAULT_FUSION snapshot.
+
+export type FusionEnvSource = {
+  config: FusionConfig
+  path: string
+  mtime: number | null
+}
+
+/** Fired after a successful sync so open panels can refresh. */
+export const FUSION_SYNC_EVENT = 'dice-lab-fusion-synced'
+
+let syncedThisSession: FusionEnvSource | null = null
+let syncInFlight: Promise<FusionEnvSource | null> | null = null
+
+export function currentFusionEnvSource(): FusionEnvSource | null {
+  return syncedThisSession
+}
+
+/**
+ * Load FusionConfig from config/fusion.env via the dashboard backend.
+ * Cached for the session (tab switches don't stomp local edits); pass
+ * `force` for the Reload button. Returns null when the backend is down.
+ */
+export async function syncFusionConfigFromEnv(
+  force = false,
+): Promise<FusionEnvSource | null> {
+  if (!force && syncedThisSession) return syncedThisSession
+  if (syncInFlight) return syncInFlight
+
+  syncInFlight = (async () => {
+    try {
+      const res = await fetch('/api/fusion/config')
+      if (!res.ok) return null
+      const data = await res.json()
+      if (!data?.ok || !data.config) return null
+
+      const config: FusionConfig = { ...DEFAULT_FUSION, ...(data.config as Partial<FusionConfig>) }
+      saveFusionConfig(config)
+
+      const source: FusionEnvSource = {
+        config,
+        path: typeof data.path === 'string' ? data.path : 'config/fusion.env',
+        mtime: typeof data.mtime === 'number' ? data.mtime : null,
+      }
+      syncedThisSession = source
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(FUSION_SYNC_EVENT, { detail: source }))
+      }
+      return source
+    } catch {
+      return null
+    } finally {
+      syncInFlight = null
+    }
+  })()
+
+  return syncInFlight
+}
+
 // ── math ────────────────────────────────────────────────────────────
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
@@ -177,6 +239,10 @@ export type FusionRoll = {
   balance: number
   vault: number
   mode: FusionMode
+  /** Present on LIVE rounds recorded by the backend (Stake diceRoll.id). */
+  betId?: string
+  /** Present on LIVE rounds recorded by the backend (Stake nonce). */
+  nonce?: number
 }
 
 export type FusionState = {

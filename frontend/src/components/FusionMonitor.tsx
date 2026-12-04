@@ -3,14 +3,17 @@ import {
   type FusionConfig,
   type FusionRoll,
   type FusionState,
+  FUSION_SYNC_EVENT,
   createFusionState,
   fmtMoney,
   fusionTotalPnl,
   loadFusionConfig,
   stepFusion,
+  syncFusionConfigFromEnv,
 } from '../lib/fusion'
 import {
   DEFAULT_METRICS,
+  MAX_METRICS,
   METRIC_DEFS,
   METRIC_PRESETS,
   type MetricId,
@@ -32,6 +35,8 @@ type LiveRoll = {
   balance: number
   vault?: number
   mode?: 'WAGER' | 'PROFIT'
+  betId?: string
+  nonce?: number
 }
 
 type LiveStatus = {
@@ -132,10 +137,117 @@ const buildLiveState = (cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]): F
     balance: r.balance,
     vault: r.vault ?? 0,
     mode: r.mode ?? 'PROFIT',
+    betId: r.betId || undefined,
+    nonce: r.nonce || undefined,
   }))
   s.lastRoll = mapped.length ? mapped[mapped.length - 1] : null
   s.rolls = [...mapped].reverse().slice(0, 60)
   return s
+}
+
+/** Click-through detail for a single round (SIM or LIVE). */
+const RollDetailCard = ({
+  roll,
+  currency,
+  onClose,
+}: {
+  roll: FusionRoll
+  currency: string
+  onClose: () => void
+}) => {
+  const target = 100 - roll.chance
+  const gross = roll.win ? roll.bet * (roll.payout > 0 ? roll.payout : 1) : 0
+  const cells: Array<{ label: string; value: string; tone?: string }> = [
+    { label: 'Roll', value: roll.roll.toFixed(2), tone: roll.win ? 'text-green-400' : 'text-red-400' },
+    { label: 'Chance', value: `${roll.chance.toFixed(2)}%` },
+    { label: 'Target', value: `over ${target.toFixed(2)}` },
+    { label: 'Bet', value: `${fmtMoney(roll.bet)} ${currency}`, tone: 'text-cyan-300' },
+    {
+      label: 'Payout',
+      value: roll.win ? `${roll.payout.toFixed(4)}× = ${fmtMoney(gross)}` : '—',
+      tone: roll.win ? 'text-green-400' : 'text-gray-500',
+    },
+    {
+      label: 'P/L',
+      value: `${roll.pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(roll.pnl))} ${currency}`,
+      tone: roll.pnl >= 0 ? 'text-green-400' : 'text-red-400',
+    },
+    { label: 'Balance', value: `${fmtMoney(roll.balance)} ${currency}` },
+    { label: 'Equity', value: `${fmtMoney(roll.balance + roll.vault)} ${currency}` },
+  ]
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm grid place-items-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Bet #${roll.round}`}
+    >
+      <div
+        className="w-full max-w-sm bg-gray-950 border border-gray-800 rounded-2xl p-4 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-gray-500">Bet information</div>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className="font-mono text-lg font-bold text-white">#{roll.round}</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded border border-gray-700 text-gray-400">
+                {roll.mode}
+              </span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                  roll.win ? 'bg-green-500/15 text-green-400' : 'bg-red-500/15 text-red-400'
+                }`}
+              >
+                {roll.win ? 'WIN' : 'LOSS'}
+              </span>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-gray-500 hover:text-white p-1 -mt-1 -mr-1"
+            title="Close (Esc)"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          {cells.map((c) => (
+            <div key={c.label} className="bg-gray-900/60 border border-gray-800 rounded-lg px-2 py-1.5">
+              <div className="text-[9px] uppercase tracking-wider text-gray-500">{c.label}</div>
+              <div className={`font-mono text-[11px] font-bold truncate ${c.tone ?? 'text-gray-200'}`}>
+                {c.value}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-2 rounded-lg border border-gray-800 bg-gray-900/40 px-2 py-1.5">
+          {roll.betId ? (
+            <>
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="text-gray-500">Stake bet id</span>
+                <span className="font-mono text-gray-300 break-all text-right">{roll.betId}</span>
+              </div>
+              {roll.nonce !== undefined && (
+                <div className="flex items-center justify-between gap-2 text-[10px] mt-0.5">
+                  <span className="text-gray-500">Nonce</span>
+                  <span className="font-mono text-gray-300">{roll.nonce}</span>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="text-[10px] text-gray-600">
+              ไม่มี bet id — รอบจำลอง (SIM) หรือ API ไม่ได้ส่งมา
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 const FusionMonitor = () => {
@@ -147,6 +259,7 @@ const FusionMonitor = () => {
   const [stopOnHit, setStopOnHit] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
+  const [detailRoll, setDetailRoll] = useState<FusionRoll | null>(null)
   const [visibility, setVisibility] = useState<MetricVisibility>(() => loadMetricVisibility())
 
   // Live API state — the key lives in memory only, never in storage.
@@ -190,6 +303,26 @@ const FusionMonitor = () => {
     const s = simRef.current
     setState({ ...s, equity: [...s.equity], rolls: [...s.rolls] })
   }
+
+  // Keep the monitor on config/fusion.env: sync once on mount, then whenever
+  // another panel reloads the file. Never swaps config mid-run.
+  useEffect(() => {
+    const apply = () => {
+      // Never swap the config under a run in progress; startSim reloads it.
+      if (statusRef.current === 'running') return
+      const fresh = loadFusionConfig()
+      configRef.current = fresh
+      setConfig(fresh)
+      simRef.current = createFusionState(fresh)
+      publish()
+    }
+    void syncFusionConfigFromEnv().then((source) => {
+      if (source) apply()
+    })
+    window.addEventListener(FUSION_SYNC_EVENT, apply)
+    return () => window.removeEventListener(FUSION_SYNC_EVENT, apply)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const finish = useCallback((reason: string) => {
     clearTimer()
@@ -525,6 +658,8 @@ const FusionMonitor = () => {
   // ── metric visibility ───────────────────────────────────────────
   const toggleMetric = (id: MetricId) => {
     setVisibility((prev) => {
+      const on = METRIC_DEFS.filter((m) => prev[m.id]).length
+      if (!prev[id] && on >= MAX_METRICS) return prev
       const next = { ...prev, [id]: !prev[id] }
       saveMetricVisibility(next)
       return next
@@ -570,6 +705,7 @@ const FusionMonitor = () => {
       if (e.key === 'Escape') {
         setExpanded(false)
         setPanelOpen(false)
+        setDetailRoll(null)
         return
       }
 
@@ -663,9 +799,12 @@ const FusionMonitor = () => {
     drawdown: { v: `${state.maxDrawdown.toFixed(1)}%`, t: 'text-red-400' },
     peak: { v: fmtMoney(state.peak), t: 'text-gray-200' },
     streak: { v: `${state.maxLossStreak}`, t: 'text-amber-300' },
+    start: { v: fmtMoney(baseline), t: 'text-gray-200' },
+    wins: { v: `${state.wins}`, t: 'text-green-400' },
+    losses: { v: `${state.losses}`, t: 'text-red-400' },
   }
 
-  const visibleMetrics = METRIC_DEFS.filter((m) => visibility[m.id])
+  const visibleMetrics = METRIC_DEFS.filter((m) => visibility[m.id]).slice(0, MAX_METRICS)
   const activeCount = visibleMetrics.length
   const last = state.lastRoll
 
@@ -893,28 +1032,32 @@ const FusionMonitor = () => {
             ยังไม่ได้เลือกค่าที่จะแสดง — กดปุ่ม ⋮ ด้านขวา
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+          <div className="grid grid-cols-4 gap-1.5">
             {visibleMetrics.map((m) => {
               const d = allMetrics[m.id]
               return (
                 <div
                   key={m.id}
-                  className="group bg-gray-900/50 rounded-lg p-2.5 border border-gray-800 hover:border-gray-700 transition-colors"
+                  className="group min-w-0 bg-gray-900/50 rounded-md px-1.5 py-1 border border-gray-800 hover:border-gray-700 transition-colors"
                 >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[9px] uppercase tracking-wider text-gray-500 flex items-center gap-1">
-                      <span>{m.icon}</span>
+                  <div className="flex items-center justify-between gap-0.5">
+                    <span className="text-[8px] uppercase tracking-wide text-gray-500 truncate">
                       {m.label}
                     </span>
                     <button
                       onClick={() => toggleMetric(m.id)}
-                      className="opacity-0 group-hover:opacity-100 text-[10px] text-gray-600 hover:text-gray-300 transition-opacity"
+                      className="shrink-0 opacity-0 group-hover:opacity-100 text-[9px] leading-none text-gray-600 hover:text-gray-300 transition-opacity"
                       title="ซ่อน"
                     >
                       ×
                     </button>
                   </div>
-                  <div className={`font-mono text-sm font-bold ${d.t}`}>{d.v}</div>
+                  <div
+                    className={`font-mono text-[11px] font-bold leading-tight truncate ${d.t}`}
+                    title={d.v}
+                  >
+                    {d.v}
+                  </div>
                 </div>
               )
             })}
@@ -1091,36 +1234,48 @@ const FusionMonitor = () => {
 
             {expanded && (
               <>
-                <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mt-3 shrink-0">
-                  {[
-                    ['Start', fmtMoney(baseline)],
-                    ['Peak', fmtMoney(state.peak)],
-                    ['Max DD', `${state.maxDrawdown.toFixed(1)}%`],
-                    ['Rounds', `${state.round}`],
-                    ['Wins', `${state.wins}`],
-                    ['Losses', `${state.losses}`],
-                  ].map(([l, v]) => (
-                    <div key={l} className="bg-gray-900/60 border border-gray-800 rounded-lg px-2.5 py-2">
-                      <div className="text-[9px] uppercase tracking-wider text-gray-500">{l}</div>
-                      <div className="font-mono text-sm text-gray-200">{v}</div>
+                <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 mt-2 shrink-0">
+                  {visibleMetrics.length === 0 ? (
+                    <div className="col-span-full text-[10px] text-gray-600">
+                      ยังไม่ได้เลือกค่าที่จะแสดง — กดปุ่ม ⋮ ด้านขวา
                     </div>
-                  ))}
+                  ) : (
+                    visibleMetrics.map((m) => {
+                      const d = allMetrics[m.id]
+                      return (
+                        <div
+                          key={m.id}
+                          className="min-w-0 bg-gray-900/60 border border-gray-800 rounded-md px-2 py-1.5"
+                        >
+                          <div className="text-[8px] uppercase tracking-wider text-gray-500 truncate">
+                            {m.label}
+                          </div>
+                          <div className={`font-mono text-xs leading-tight truncate ${d.t}`}>{d.v}</div>
+                        </div>
+                      )
+                    })
+                  )}
                 </div>
                 <div className="mt-2 shrink-0">
-                  <div className="text-[9px] uppercase tracking-wider text-gray-500 mb-1">Recent rolls</div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[9px] uppercase tracking-wider text-gray-500">Recent rolls</span>
+                    <span className="text-[9px] text-gray-600">คลิกที่ roll เพื่อดู bet info</span>
+                  </div>
                   <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
                     {state.rolls.length === 0 && <span className="text-[10px] text-gray-600">—</span>}
                     {state.rolls.slice(0, 40).map((r) => (
-                      <span
+                      <button
                         key={r.id}
-                        className={`shrink-0 px-1.5 py-0.5 rounded border font-mono text-[10px] ${
+                        onClick={() => setDetailRoll(r)}
+                        title={`#${r.round} · ${r.win ? 'WIN' : 'LOSS'} · ${r.pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(r.pnl))}`}
+                        className={`shrink-0 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-transform hover:scale-110 ${
                           r.win
                             ? 'border-green-500/30 bg-green-500/10 text-green-400'
                             : 'border-red-500/30 bg-red-500/10 text-red-400'
                         }`}
                       >
                         {r.roll.toFixed(2)}
-                      </span>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -1136,7 +1291,11 @@ const FusionMonitor = () => {
             </div>
 
             <div
+              onClick={last ? () => setDetailRoll(last) : undefined}
+              title={last ? 'คลิกเพื่อดู bet information' : undefined}
               className={`rounded-lg border px-2 py-2 mb-2 text-center shrink-0 ${
+                last ? 'cursor-pointer transition-colors hover:border-gray-600' : ''
+              } ${
                 last
                   ? last.win
                     ? 'border-green-500/40 bg-green-500/10'
@@ -1183,9 +1342,11 @@ const FusionMonitor = () => {
                 <div className="text-[10px] text-gray-600 text-center py-3">ยังไม่มี roll</div>
               )}
               {state.rolls.map((r) => (
-                <div
+                <button
                   key={r.id}
-                  className={`flex items-center justify-between gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono ${
+                  onClick={() => setDetailRoll(r)}
+                  title={`#${r.round} · ${r.win ? 'WIN' : 'LOSS'} · คลิกดู bet info`}
+                  className={`w-full flex items-center justify-between gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors hover:border-gray-600 ${
                     r.win ? 'border-green-500/25 bg-green-500/5' : 'border-red-500/25 bg-red-500/5'
                   }`}
                 >
@@ -1195,7 +1356,7 @@ const FusionMonitor = () => {
                     {r.pnl >= 0 ? '+' : '-'}
                     {fmtMoney(Math.abs(r.pnl))}
                   </span>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -1254,17 +1415,26 @@ const FusionMonitor = () => {
             ))}
           </div>
 
-          <div className="text-[10px] text-gray-500 mb-2 shrink-0">{activeCount} active</div>
+          <div className="text-[10px] text-gray-500 mb-2 shrink-0">
+            {activeCount}/{MAX_METRICS} แสดงอยู่ · สูงสุด {MAX_METRICS} ค่า
+          </div>
 
           <div className="flex-1 overflow-y-auto custom-scrollbar space-y-1 pr-1">
             {METRIC_DEFS.map((m) => {
               const on = visibility[m.id]
+              const atCap = !on && activeCount >= MAX_METRICS
               return (
                 <button
                   key={m.id}
                   onClick={() => toggleMetric(m.id)}
+                  disabled={atCap}
+                  title={atCap ? `เลือกได้สูงสุด ${MAX_METRICS} ค่า` : undefined}
                   className={`w-full text-left px-3 py-2 rounded-lg text-xs transition-all flex items-center justify-between ${
-                    on ? 'bg-white/10 text-white' : 'text-gray-500 hover:text-gray-300'
+                    atCap
+                      ? 'text-gray-700 opacity-40 cursor-not-allowed'
+                      : on
+                        ? 'bg-white/10 text-white'
+                        : 'text-gray-500 hover:text-gray-300'
                   }`}
                 >
                   <span className={`flex items-center gap-2 ${on ? 'font-medium' : ''}`}>
@@ -1293,6 +1463,15 @@ const FusionMonitor = () => {
         <div
           className="fixed inset-0 bg-black/40 backdrop-blur-sm z-40"
           onClick={() => setPanelOpen(false)}
+        />
+      )}
+
+      {/* Bet information (click a roll) */}
+      {detailRoll && (
+        <RollDetailCard
+          roll={detailRoll}
+          currency={currency}
+          onClose={() => setDetailRoll(null)}
         />
       )}
     </div>

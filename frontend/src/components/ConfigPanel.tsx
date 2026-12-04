@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { StableNumberInput } from './StableInput'
 import {
   type SimConfig,
   DEFAULT_CONFIG,
@@ -123,12 +124,10 @@ const ConfigPanel = () => {
 
                   {/* Input */}
                   {field.type === 'number' && (
-                    <input
-                      type="number"
+                    <StableNumberInput
                       value={config[field.id] as number}
                       step={field.step ?? 0.01}
-                      onChange={(e) => setValue(field.id, Number(e.target.value) as never)}
-                      className="w-full bg-gray-950 border border-gray-800 rounded px-2 py-1 text-xs text-white focus:border-gray-600 focus:outline-none"
+                      onChange={(v) => setValue(field.id, v as never)}
                     />
                   )}
 

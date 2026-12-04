@@ -3,6 +3,9 @@
 
 export const METRICS_KEY = 'dice-lab-fusion-metrics'
 
+/** Keep the KPI area at 4 columns x 2 rows — no more, no matter what. */
+export const MAX_METRICS = 8
+
 export type MetricId =
   | 'pnl'
   | 'equity'
@@ -18,6 +21,9 @@ export type MetricId =
   | 'drawdown'
   | 'peak'
   | 'streak'
+  | 'start'
+  | 'wins'
+  | 'losses'
 
 export type MetricDef = {
   id: MetricId
@@ -40,6 +46,9 @@ export const METRIC_DEFS: MetricDef[] = [
   { id: 'drawdown', label: 'Max DD', icon: '📉' },
   { id: 'peak', label: 'Peak', icon: '⛰️' },
   { id: 'streak', label: 'Max Streak', icon: '🧨' },
+  { id: 'start', label: 'Start', icon: '🏁' },
+  { id: 'wins', label: 'Wins', icon: '✅' },
+  { id: 'losses', label: 'Losses', icon: '❌' },
 ]
 
 export const DEFAULT_METRICS: MetricId[] = [
@@ -61,10 +70,17 @@ export type MetricPreset = {
 
 export const METRIC_PRESETS: MetricPreset[] = [
   { id: 'core', label: 'Core', icon: '💠', metrics: ['pnl', 'bet', 'winRate', 'round'] },
-  { id: 'risk', label: 'Risk', icon: '🛡️', metrics: ['drawdown', 'conLoss', 'streak', 'lossMul', 'chance'] },
+  { id: 'risk', label: 'Risk', icon: '🛡️', metrics: ['drawdown', 'conLoss', 'streak', 'lossMul'] },
   { id: 'money', label: 'Money', icon: '💰', metrics: ['vault', 'equity', 'wagered', 'peak'] },
-  { id: 'all', label: 'Everything', icon: '📋', metrics: METRIC_DEFS.map((m) => m.id) },
+  { id: 'session', label: 'Session', icon: '🏁', metrics: ['start', 'wins', 'losses', 'wl'] },
 ]
+
+/** Enabled ids in METRIC_DEFS order, capped at MAX_METRICS. */
+export function visibleMetricIds(v: MetricVisibility): MetricId[] {
+  return METRIC_DEFS.filter((m) => v[m.id])
+    .slice(0, MAX_METRICS)
+    .map((m) => m.id)
+}
 
 export type MetricVisibility = Record<MetricId, boolean>
 
@@ -87,6 +103,15 @@ export function loadMetricVisibility(): MetricVisibility {
     })
   } catch {
     /* ignore corrupt storage */
+  }
+  // Older saves (including the retired "Everything" preset) can exceed the
+  // 8-card cap; keep the first 8 in display order.
+  const enabled = METRIC_DEFS.filter((m) => base[m.id]).length
+  if (enabled > MAX_METRICS) {
+    const keep = new Set(visibleMetricIds(base))
+    METRIC_DEFS.forEach((m) => {
+      base[m.id] = keep.has(m.id)
+    })
   }
   return base
 }

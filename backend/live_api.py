@@ -4,6 +4,7 @@ FastAPI backend for Dice Dashboard Live Mode.
 Proxies requests to lib/stake_api.py for real Stake betting using the Fusion engine.
 
 Endpoints:
+  GET  /api/fusion/config                - Read FusionConfig from config/fusion.env
   POST /api/fusion/live/status           - Check API connection + get balance
   POST /api/fusion/live/run              - Run live fusion bot (blocking, returns on finish)
   POST /api/fusion/live/start            - Start live fusion bot in background (returns jobId)
@@ -17,6 +18,7 @@ from __future__ import annotations
 import math
 import os
 import random
+import re
 import sys
 import threading
 import time
@@ -179,6 +181,123 @@ def random_chance(chance_min: float, chance_max: float) -> float:
 def create_client(api_key: str, base_url: str) -> StakeClient:
     """Create StakeClient with provided credentials."""
     return StakeClient(api_key=api_key, base_url=base_url)
+
+
+# ══════════════════════════════════════════════════════════════════
+# Fusion config SSOT — read config/fusion.env (never returns secrets)
+# ══════════════════════════════════════════════════════════════════
+
+_ENV_REF_RE = re.compile(r"\$\{(\w+)(?::-)?\}|\$(\w+)")
+
+# field name in the dashboard payload -> fusion.env key -> coercion
+_FUSION_ENV_MAP: tuple[tuple[str, str, str], ...] = (
+    ("startBalance", "START_BALANCE", "float"),
+    ("houseEdge", "HE", "float"),
+    ("maxRounds", "GLOBAL_MAX_ROUNDS", "int"),
+    ("roundDelay", "GLOBAL_ROUND_DELAY", "float"),
+    ("mainMode", "FUSION_MAIN_MODE", "int"),
+    ("enableVault", "FUSION_ENABLE_VAULT", "bool"),
+    ("autoCalBaseBet", "AUTO_CAL_BASE_BET", "bool"),
+    ("manualBaseBet", "FUSION_MANUAL_BASE_BET", "float"),
+    ("autoCalLossMul", "AUTO_CAL_LOSS_MUL", "bool"),
+    ("manualLossMul", "FUSION_MANUAL_LOSS_MUL", "float"),
+    ("autoCalAllowedLoss", "AUTO_CAL_ALLOWED_LOSS", "bool"),
+    ("riskAlpha", "FUSION_RISK_ALPHA", "float"),
+    ("allowedLosses", "FUSION_ALLOWED_LOSSES", "int"),
+    ("minBet", "FUSION_MIN_BET", "float"),
+    ("wagerChance", "FUSION_WAGER_CHANCE", "float"),
+    ("wagerBetPct", "FUSION_WAGER_BET_PCT", "float"),
+    ("wagerTarget", "FUSION_WAGER_TARGET", "float"),
+    ("enableWagerTarget", "FUSION_ENABLE_WAGER_TARGET", "bool"),
+    ("lossCutPct", "FUSION_LOSS_CUT_PCT", "float"),
+    ("recoverProfitPct", "FUSION_RECOVER_PROFIT_PCT", "float"),
+    ("autoChance", "FUSION_AUTO_CHANCE", "bool"),
+    ("chanceMin", "FUSION_CHANCE_MIN", "float"),
+    ("chanceMax", "FUSION_CHANCE_MAX", "float"),
+    ("chanceFixed", "FUSION_CHANCE_FIXED", "float"),
+    ("randomOnWin", "FUSION_RANDOM_ON_WIN", "bool"),
+    ("randomOnLose", "FUSION_RANDOM_ON_LOSE", "bool"),
+    ("riskBonusPct", "FUSION_RISK_BONUS_PCT", "float"),
+    ("stopProfit", "FUSION_STOP_PROFIT", "float"),
+    ("stopLoss", "FUSION_STOP_LOSS", "float"),
+    ("stopLossStreak", "FUSION_STOP_LOSS_STREAK", "int"),
+    # Non-secret live settings (the API key is deliberately never exposed).
+    ("currency", "STAKE_CURRENCY", "str"),
+    ("baseUrl", "STAKE_BASE_URL", "str"),
+)
+
+
+def fusion_env_path() -> Path:
+    """config/fusion.env, or the FUSION_CONFIG / DICE_CONFIG override."""
+    override = os.environ.get("FUSION_CONFIG") or os.environ.get("DICE_CONFIG")
+    return Path(override).expanduser() if override else REPO_ROOT / "config" / "fusion.env"
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    """Parse KEY=VALUE lines with comment stripping and ${VAR} expansion.
+
+    strip() runs before the comment test on purpose: fusion.env wraps notes
+    onto indented continuation lines ("    # 0 = ...") that would otherwise
+    parse as phantom keys. Empty values are kept so callers can tell an
+    unset key from a zero.
+    """
+    env: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return env
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        if not key:
+            continue
+        env[key] = value.split("#", 1)[0].strip().strip("\"'")
+
+    for _ in range(5):
+        changed = False
+        for k, v in list(env.items()):
+            new_v = _ENV_REF_RE.sub(lambda m: env.get(m.group(1) or m.group(2), ""), v)
+            if new_v != v:
+                env[k] = new_v
+                changed = True
+        if not changed:
+            break
+    return env
+
+
+def _env_raw(env: dict[str, str], key: str) -> Optional[str]:
+    v = env.get(key, "").strip()
+    return v or None
+
+
+def fusion_config_from_env(env: dict[str, str]) -> dict[str, Any]:
+    """Map fusion.env keys onto the dashboard's FusionConfig fields.
+
+    Missing or unparsable values are omitted so the frontend keeps its
+    DEFAULT_FUSION fallback instead of receiving a bogus zero.
+    """
+    out: dict[str, Any] = {}
+    for field, key, kind in _FUSION_ENV_MAP:
+        raw = _env_raw(env, key)
+        if raw is None:
+            continue
+        if kind == "str":
+            out[field] = raw
+            continue
+        if kind == "bool":
+            out[field] = raw.lower() in ("1", "true", "yes", "on")
+            continue
+        try:
+            out[field] = int(float(raw)) if kind == "int" else float(raw)
+        except ValueError:
+            continue
+    return out
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -422,6 +541,8 @@ def _execute_live_fusion(
                 "balance": balance,
                 "vault": vault,
                 "mode": current_mode,
+                "betId": str(result.get("bet_id") or ""),
+                "nonce": int(result.get("nonce") or 0),
             }
             rolls.append(roll_entry)
 
@@ -725,6 +846,45 @@ async def update_live_stop_on_hit(job_id: str, req: StopOnHitRequest) -> dict[st
 
 
 # ══════════════════════════════════════════════════════════════════
+# Fusion config endpoint
+# ══════════════════════════════════════════════════════════════════
+
+@app.get("/api/fusion/config")
+async def get_fusion_config() -> dict[str, Any]:
+    """Return the FusionConfig currently held in config/fusion.env.
+
+    Read-only: the file stays the SSOT for both engines and the monitor.
+    Only whitelisted, non-secret keys are exposed (STAKE_API_KEY never is).
+    """
+    path = fusion_env_path()
+    env = read_env_file(path)
+    if not env:
+        return {
+            "ok": False,
+            "error": f"Config not found or empty: {path}",
+            "path": str(path),
+        }
+
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        mtime = None
+
+    try:
+        display = path.resolve().relative_to(REPO_ROOT).as_posix()
+    except (ValueError, OSError):
+        display = str(path)
+
+    return {
+        "ok": True,
+        "path": display,
+        "mtime": mtime,
+        "keys": len(env),
+        "config": fusion_config_from_env(env),
+    }
+
+
+# ══════════════════════════════════════════════════════════════════
 # Health Check
 # ══════════════════════════════════════════════════════════════════
 
@@ -745,4 +905,7 @@ if __name__ == "__main__":
         sys.stderr.reconfigure(encoding="utf-8")
 
     port = int(os.environ.get("DASHBOARD_API_PORT", 7374))
-    uvicorn.run(app, host="127.0.0.1", port=port)
+    # Default stays loopback; set DASHBOARD_API_HOST=100.x.y.z (Tailscale) so the
+    # Lightsail box's Caddy can reverse-proxy /api to this machine.
+    host = os.environ.get("DASHBOARD_API_HOST", "127.0.0.1")
+    uvicorn.run(app, host=host, port=port)

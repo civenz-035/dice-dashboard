@@ -1,101 +1,109 @@
 # Deploying the dashboard on AWS Lightsail
 
-The Amplify site (`master.dch8ar6k6umqb.amplifyapp.com`) is a static build: it can
-run simulations but has no backend, so LIVE is disabled there. This box runs the
-whole app — static build **and** the FastAPI live API — behind one HTTPS origin,
-so LIVE works from a phone.
+The dashboard runs as a static build on a Lightsail box, while `/api/*` is
+reverse-proxied over **Tailscale to the home PC**. That split exists because
+Stake (behind Cloudflare) rejects bets from AWS datacenter IPs, so the live API
+must stay on a residential connection.
 
 ## What exists
 
 | Piece | Value |
 |---|---|
-| Instance | `dice-lab-01`, Lightsail `micro_3_2` (1 GB / 2 vCPU / 40 GB), Ubuntu 24.04, `ap-southeast-2a` |
-| Static IP | `16.176.110.229` |
-| URL | <https://16-176-110-229.sslip.io> |
-| Login | HTTP basic auth, user `joe` — password in `/etc/dice-lab/credentials` on the box |
-| TLS | Caddy, automatic (Let's Encrypt → ZeroSSL fallback), renews itself |
-| API | `uvicorn` on `127.0.0.1:7374`, systemd unit `dice-api`, reachable only through Caddy |
+| Instance | `dice-lab`, Lightsail `micro_3_2` (1 GB / 2 vCPU / 40 GB), Ubuntu 24.04, `ap-southeast-2a` |
+| Static IP | `dice-lab-ip` → `32.236.222.3` |
+| URL | <https://32-236-222-3.sslip.io> |
+| TLS | Caddy, automatic (sslip.io maps the dashed IP to the real one) |
 | Web root | `/var/www/dice` (built `frontend/dist`) |
-| Code | `/opt/dice-lab` (shallow clone of `master`) |
+| API | Caddy `handle /api/*` → `reverse_proxy 100.69.181.45:7374` (home PC over Tailscale) |
+| SSH | `ssh -i ~/.ssh/dice-lab-key.pem ubuntu@32.236.222.3` |
+| Region | `ap-southeast-2` |
 
-`16-176-110-229.sslip.io` is a public wildcard DNS that maps `a-b-c-d.sslip.io` to
-`a.b.c.d`, so the box gets a real certificate without owning a domain.
+`inactive (dead)` for `dice-api` on the box is **expected**: the box does not run
+the FastAPI anymore. `/api` is served by the home PC.
 
-## Why not just expose the API on Amplify
-
-- Amplify serves static files only; there is no `/api` to proxy.
-- Calling `http://<ip>:7374` from an `https://` page is blocked as mixed content,
-  and sending the Stake key over plain HTTP is not acceptable.
-
-Serving both from the same origin removes CORS and mixed-content problems
-entirely.
-
-## Security model
-
-- The Stake key is **never stored on the server**. `live_api.py` takes `apiKey`
-  from each request body, uses it, and forgets it. Compromising the box does not
-  give access to the Stake account.
-- The site and `/api` sit behind one basic-auth password, so it is not a public
-  endpoint for strangers to hammer.
-- Ports open in Lightsail: 22 (SSH, key only), 80 + 443 (Caddy). Port 7374 is
-  not exposed.
-- Rotate the password by re-running the setup with a new one (see below).
-
-## Deploy / update
-
-One command from the repo root:
+## Deploy the frontend (normal update)
 
 ```bash
-cd dice-dashboard
-HOST=16.176.110.229 DOMAIN=16-176-110-229.sslip.io ./deploy/publish.sh
+cd dice-dashboard/frontend && npm run build
+ssh -i ~/.ssh/dice-lab-key.pem ubuntu@32.236.222.3 \
+  "sudo tar czf /var/backups/dice-web-$(date +%Y%m%d-%H%M%S).tgz -C /var/www dice"
+ssh -i ~/.ssh/dice-lab-key.pem ubuntu@32.236.222.3 \
+  "rm -rf /var/www/dice/assets /var/www/dice/index.html"
+scp -r -i ~/.ssh/dice-lab-key.pem frontend/dist/. ubuntu@32.236.222.3:/var/www/dice/
 ```
 
-It builds the frontend, uploads `dist/`, then runs `deploy/lightsail-setup.sh`
-on the box, which pulls `master`, reinstalls backend requirements, restarts
-`dice-api` and reloads Caddy.
-
-`lightsail-setup.sh` is idempotent and reuses the stored password when none is
-passed.
-
-## Change the password
+Verify the new bundle is live:
 
 ```bash
-ssh -i ~/.ssh/dice-lab.pem ubuntu@16.176.110.229 \
-  "sudo /tmp/lightsail-setup.sh 16-176-110-229.sslip.io joe 'NEW-PASSWORD'"
+curl -s https://32-236-222-3.sslip.io/ | grep -o 'assets/index-[^"]*\.js'
 ```
 
-## Troubleshooting
+Rollback: `sudo tar xzf /var/backups/dice-web-<stamp>.tgz -C /var/www`.
 
-| Symptom | Check |
-|---|---|
-| `502` on `/api/*` | `ssh ... "systemctl status dice-api; journalctl -u dice-api -n 50"` |
-| `401` everywhere | wrong password; `sudo cat /etc/dice-lab/credentials` on the box |
-| Certificate error | `journalctl -u caddy -n 50`; port 80 must stay open for ACME |
-| Site shows old build | re-run `publish.sh`; the upload replaces `/var/www/dice` |
-| Out of memory during `pip install` | swap file at `/swapfile` should be active (`swapon --show`) |
+## Start the API at home
 
-## Known limitation: Stake blocks datacenter IPs
+`/api/*` reaches this PC only when uvicorn listens on the **Tailscale** address,
+not just loopback. The easiest way is the launcher (it detects the Tailscale IP
+automatically):
 
-`stake.bz` sits behind Cloudflare. Requests from the Lightsail box get a
-`403 "Just a moment..."` challenge **regardless of headers, User-Agent, or
-`curl_cffi` Chrome impersonation** — Cloudflare scores AWS datacenter ranges as
-bots. Tested with three different static IPs in `ap-southeast-2`: all 403. From a
-home/residential connection the same request returns `200`.
+- **Double-click:** `Desktop\stake_api.bat`
+- **CLI:** `stakeapi` (or `stake-api`) — SSOT alias → `dice-dashboard/start-live-api.sh`
+- **Manual:**
 
-Consequences:
+```powershell
+$env:DASHBOARD_API_HOST = "100.69.181.45"   # Tailscale IP of this PC
+python dice-dashboard\backend\live_api.py
+```
 
-- `POST /api/fusion/live/*` on this box reaches the backend but Stake rejects it.
-  The UI reports `Stake rejection (403). Please verify your STAKE_API_KEY` — the
-  key is usually fine, the **IP** is the problem.
-- Simulations are unaffected (all math runs in the browser).
-- To bet for real, the request must leave from a residential IP: run the backend
-  at home (`start.ps1`) and use <http://localhost:3000>, or point this box's
-  `/api/*` at the home machine over a private tunnel (Tailscale) so the phone can
-  use one stable HTTPS URL.
+Override with `DASHBOARD_API_HOST` / `DASHBOARD_API_PORT` (e.g. bind
+`127.0.0.1` for local-only). The default stays `127.0.0.1`, so nothing is
+exposed on the LAN by accident.
+Check the chain:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://100.69.181.45:7374/api/health
+curl -s -o /dev/null -w '%{http_code}\n' https://32-236-222-3.sslip.io/api/health
+```
+
+Both must be `200`. If the first is `000`, the local process is bound to
+loopback only, is stopped, or Windows Firewall blocks the Tailscale interface.
+If the first is `200` and the second is `502`, Caddy is pointing at the wrong
+Tailscale IP (`sudo cat /etc/caddy/Caddyfile`).
+
+## Do NOT run publish.sh / lightsail-setup.sh anymore
+
+`deploy/lightsail-setup.sh` was written for the old design (API on the box). It:
+
+- rewrites `/etc/caddy/Caddyfile` with basic auth and a **local** `127.0.0.1:7374`
+  proxy, which removes the Tailscale proxy;
+- starts a box-local `dice-api` whose Stake calls are blocked by Cloudflare;
+- resets the git checkout, throwing away any server-side edit.
+
+Use the frontend-only steps above. If the Caddyfile is ever clobbered, restore
+the `handle /api/*` block that proxies to `100.69.181.45:7374`.
+
+## Security notes
+
+- The Stake key is **never stored on either machine**: `live_api.py` takes
+  `apiKey` from the request body and forgets it. The key in `config/fusion.env`
+  is only read for the monitor/config endpoint and is never sent to the browser.
+- The site currently has **no basic auth** (it was removed when the Tailscale
+  proxy was added). Anyone with the URL can load the dashboard and call
+  `/api/fusion/config`; placing a real bet still needs a valid Stake key.
+  Re-add `basic_auth { ... }` in the Caddyfile if that is not acceptable.
+- Ports open in Lightsail: 22 (SSH, key only), 80 + 443. The API port is not
+  exposed; only Caddy reaches it, and only over Tailscale.
 
 ## Cost and teardown
 
-- `micro_3_2` = **$7/month**, covered by AWS credits while they last.
-- Static IP is free while attached to a running instance; detach it and it bills.
-- Stop spending: `aws lightsail delete-instance --instance-name dice-lab-01 --region ap-southeast-2`
+- `micro_3_2` = **$7/month** (credits while they last).
+- Stop spending:
+  `aws lightsail delete-instance --instance-name dice-lab --region ap-southeast-2`
   then `aws lightsail release-static-ip --static-ip-name dice-lab-ip --region ap-southeast-2`.
+
+## History
+
+- The old `dice-lab-01` / `16.176.110.229` box and the
+  `deploy/publish.sh` flow are retired.
+- Amplify (`master.dch8ar6k6umqb.amplifyapp.com`) is a static-only copy without
+  the API.

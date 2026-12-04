@@ -449,7 +449,7 @@ const integrationTests = [
       const highRiskLosses = _allowedLossesFor(1, 0.5); // ~6-7 losses
       const lowRiskLosses = _allowedLossesFor(1, 0.001); // ~10 losses
       return [
-        { pass: s.allowedLosses < 10, msg: `High risk alpha reduces losses: got ${s.allowedLosses} (low risk would be ${lowRiskLosses})` },
+        { pass: s.allowedLosses < lowRiskLosses, msg: `High risk alpha reduces losses: got ${s.allowedLosses} (low risk would be ${lowRiskLosses})` },
         { pass: s.allowedLosses === highRiskLosses, msg: `Allowed losses match calculation: ${s.allowedLosses}` },
       ];
     }

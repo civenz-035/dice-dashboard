@@ -69,11 +69,18 @@ Monitor features:
 - **🎯 Stop on Hit** — stops on the first winning round. In LIVE it is also sent
   to the backend (`stopOnHit`), so the server stops betting immediately.
 - **Display panel** (hamburger, right edge) — presets (Core / Risk / Money /
-  Everything) plus per-metric toggles, persisted in `localStorage`
-  (`dice-lab-fusion-metrics`).
+  Session) plus per-metric toggles, persisted in `localStorage`
+  (`dice-lab-fusion-metrics`). The KPI grid is fixed at **4 columns × 2 rows**,
+  so at most **8** values can be shown; toggles stay disabled at the cap.
 - **Balance readout** — large, green on profit, red on loss.
-- **⛶ Fullscreen** on the equity chart — expands to the whole viewport with
-  start/peak/drawdown/wins/losses and the recent rolls strip (Esc closes).
+- **⛶ Fullscreen** on the equity chart — expands to the whole viewport. Its stat
+  strip uses the same 8 selected values (Start / Wins / Losses included), so
+  the panel controls both views (Esc closes).
+- **Bet information** — click any roll chip in the fullscreen strip, the big
+  live roll, or a row in the Live Roll list to inspect one round: roll vs
+  target, chance, bet, payout, P/L, balance, equity. LIVE rounds also carry
+  the Stake `betId` and `nonce` returned by the bet mutation (SIM rounds have
+  no bet id).
 
 ## Endpoints
 
@@ -81,6 +88,27 @@ Monitor features:
 ```json
 { "status": "ok", "service": "dice-dashboard-live-api" }
 ```
+
+### `GET /api/fusion/config`
+
+Read-only view of `config/fusion.env` (`FUSION_CONFIG` overrides the path).
+Only whitelisted, non-secret keys are returned — the live `STAKE_API_KEY`
+never leaves the server.
+
+```json
+{
+  "ok": true,
+  "path": "config/fusion.env",
+  "mtime": 1796088279.68,
+  "keys": 33,
+  "config": { "startBalance": 70.88530943, "mainMode": 2, "enableVault": false }
+}
+```
+
+The 💎 Fusion tab calls this on mount and on **⟳ fusion.env**; the Monitor tab
+re-syncs when a panel reloads the file. Panel edits still save to `localStorage`
+only — to change the file itself use
+`python bin/set-config.py --file config/fusion.env KEY=VALUE`.
 
 ### `POST /api/fusion/live/status`
 
