@@ -74,3 +74,26 @@ Constraints for each level:
 - MUST flag best practices and explain trade-offs
 - MUST still execute the user's choice if they disagree with a suggestion
 <!-- END AWS Agent Toolkit rules -->
+
+<!-- BEGIN repo deployment topology -->
+# Deployment topology (dice-dashboard)
+
+- Built frontend + Caddy/TLS live on the Lightsail box `dice-lab`
+  (`32.236.222.3` → <https://32-236-222-3.sslip.io>), web root `/var/www/dice`.
+- `/api/*` is **not** on the box. Caddy proxies it over Tailscale to the Android
+  phone running Termux: `100.110.26.16:7374` (runit service `dice-api`, app root
+  `~/dice-lab`, logs in `~/dice-lab/logs/service/`). Stake sits behind
+  Cloudflare and rejects AWS datacenter IPs, so bets must leave from a
+  residential connection.
+- The phone's `~/dice-lab/config/fusion.env` is the LIVE SSOT; the Fusion tab
+  writes it through `POST /api/fusion/config`.
+- `deploy/lightsail-setup.sh` and `deploy/publish.sh` describe the retired
+  all-on-the-box design — do not run them (the first rewrites the Caddyfile to a
+  loopback proxy and breaks `/api`).
+- Termux deps are pinned: FastAPI 0.115.6 + pydantic 1.x — pydantic v2 has no
+  Android wheel and would have to build `pydantic-core` from Rust.
+- First-time / rebuilt phone: pipe `deploy/termux-setup.sh` over ssh (deps +
+  runit service + boot hook, idempotent). Routine backend changes:
+  `deploy/termux-sync.sh`. Frontend changes: `npm run build` + copy `dist/` to
+  `/var/www/dice`.
+<!-- END repo deployment topology -->

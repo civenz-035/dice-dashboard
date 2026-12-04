@@ -61,6 +61,82 @@ Push new code from the PC (no git needed on the phone):
 bash dice-dashboard/deploy/termux-sync.sh
 ```
 
+### Android settings that actually matter
+
+| Setting | Value | Why |
+|---|---|---|
+| Battery for Termux | **Unrestricted** | Android otherwise freezes/kills the process when the screen is off |
+| Tailscale | **Always-on VPN** | `100.110.26.16` must stay reachable from Lightsail |
+| Charger | plugged in | 24/7 uptime |
+| Wi-Fi | home network preferred | Stake must see the residential IP (`27.130.185.58` on this connection) |
+
+Keep the phone on the same WAN as the PC if you care that Stake sees a
+consistent residential IP.
+
+### Rebuild the phone from scratch
+
+Use this if the phone is replaced or Termux is wiped:
+
+```bash
+pkg update && pkg upgrade -y
+pkg install -y python openssh termux-services tar curl
+# pydantic v2 has no Android wheel; pin v1 + a FastAPI that supports it
+pip install --only-binary=:all: "fastapi==0.115.6" "pydantic==1.*" "uvicorn==0.52.4"
+python -c "from fastapi import FastAPI; from pydantic import BaseModel; print('ok')"
+```
+
+Then from the PC:
+
+```bash
+# one-time: deps + runit service + boot hook (idempotent)
+ssh -p 8022 -i ~/.ssh/dice-termux u0_a331@100.110.26.16 'bash -s' \
+    < dice-dashboard/deploy/termux-setup.sh
+
+# code + config seed (config only if missing), then restart
+bash dice-dashboard/deploy/termux-sync.sh --config
+```
+
+`termux-setup.sh` writes `$PREFIX/var/service/dice-api/{run,log/run}`,
+`sv-enable`s the service and creates the Termux:Boot hook. `termux-sync.sh`
+only copies code/restarts, and never overwrites the phone's config. Both are
+idempotent — re-running never duplicates the service.
+
+### Caddyfile (the `/api` block)
+
+`/etc/caddy/Caddyfile` on the Lightsail box:
+
+```caddyfile
+32-236-222-3.sslip.io {
+    root * /var/www/dice
+    encode gzip
+
+    handle /api/* {
+        reverse_proxy 100.110.26.16:7374
+    }
+
+    handle {
+        try_files {path} /index.html
+        file_server
+    }
+}
+```
+
+Apply: `sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy`.
+Changing the Tailscale IP means one `sed` + reload.
+
+### Back up the phone config
+
+`config/fusion.env` on the phone is the only copy the deployed site writes to.
+Pull it back to the PC occasionally (or before swapping phones):
+
+```bash
+scp -P 8022 -i ~/.ssh/dice-termux \
+  u0_a331@100.110.26.16:~/dice-lab/config/fusion.env \
+  config/fusion.env.phone-$(date +%Y%m%d)
+```
+
+Never commit that copy — it can contain a live `STAKE_API_KEY`.
+
 ## Deploy the frontend (normal update)
 
 ```bash
@@ -123,19 +199,24 @@ second is `502`, Caddy is pointing at the wrong Tailscale IP
 - resets the git checkout, throwing away any server-side edit.
 
 Use the frontend-only steps above. If the Caddyfile is ever clobbered, restore
-the `handle /api/*` block that proxies to `100.69.181.45:7374`.
+the `handle /api/*` block that proxies to `100.110.26.16:7374`.
 
 ## Security notes
 
 - The Stake key is **never stored on either machine**: `live_api.py` takes
-  `apiKey` from the request body and forgets it. The key in `config/fusion.env`
-  is only read for the monitor/config endpoint and is never sent to the browser.
-- The site currently has **no basic auth** (it was removed when the Tailscale
-  proxy was added). Anyone with the URL can load the dashboard and call
-  `/api/fusion/config`; placing a real bet still needs a valid Stake key.
-  Re-add `basic_auth { ... }` in the Caddyfile if that is not acceptable.
+  `apiKey` from the request body and forgets it. The tracked
+  `config/fusion.env` ships `STAKE_API_KEY` empty on purpose
+  (`# leave empty: export … in your shell`).
+- The site currently has **no basic auth**. Anyone with the URL can load the
+  dashboard and call `/api/fusion/config`; placing a real bet still needs a
+  valid Stake key. Re-add `basic_auth { ... }` in the Caddyfile if that is not
+  acceptable.
+- SSH to the phone is key-only (`~/.ssh/dice-termux`), port 8022, reachable
+  only inside the Tailscale tailnet.
+- The phone binds `0.0.0.0:7374`, so it is also reachable on the home LAN. No
+  router port-forward exists; Caddy reaches it over Tailscale.
 - Ports open in Lightsail: 22 (SSH, key only), 80 + 443. The API port is not
-  exposed; only Caddy reaches it, and only over Tailscale.
+  exposed there at all.
 
 ## Cost and teardown
 
@@ -146,7 +227,11 @@ the `handle /api/*` block that proxies to `100.69.181.45:7374`.
 
 ## History
 
-- The old `dice-lab-01` / `16.176.110.229` box and the
-  `deploy/publish.sh` flow are retired.
-- Amplify (`master.dch8ar6k6umqb.amplifyapp.com`) is a static-only copy without
-  the API.
+- The old `dice-lab-01` / `16.176.110.229` box and the `deploy/publish.sh` flow
+  are retired.
+- Amplify (`master.dch8ar6k6umqb.amplifyapp.com`) is retired — the domain no
+  longer resolves.
+- **2026-12-04** — `/api/*` moved from the home PC (`100.69.181.45`) to the
+  Termux phone (`100.110.26.16`); the PC no longer has to stay on. Caddy target
+  switched, `dice-api` runs under runit, and the Fusion tab now persists edits
+  to the phone's `config/fusion.env`.

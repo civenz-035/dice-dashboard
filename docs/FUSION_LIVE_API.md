@@ -10,18 +10,25 @@ Real-money dice betting from the dashboard, via the Stake GraphQL API.
 
 ```
 FusionPanel (React)  --POST /api/...-->  Vite proxy :3000  -->  live_api.py :7374  -->  lib/stake_api.py  -->  stake.bz
+                                             │
+        deployed:  browser → Caddy (Lightsail, HTTPS) → Tailscale → live_api.py on the Termux phone
 ```
 
 | Piece | File | Notes |
 |-------|------|-------|
-| Backend | `dice-dashboard/backend/live_api.py` | FastAPI, binds `127.0.0.1:7374` (`DASHBOARD_API_PORT` overrides) |
-| Stake client | `lib/stake_api.py` | Shared with `bin/fusion_native.py` — one implementation |
+| Backend | `dice-dashboard/backend/live_api.py` | FastAPI; binds `127.0.0.1:7374` by default (`DASHBOARD_API_HOST` / `DASHBOARD_API_PORT` override) |
+| Stake client | `lib/stake_api.py` | Shared with `bin/fusion_native.py` — one implementation, stdlib only |
 | Frontend UI | `frontend/src/components/FusionPanel.tsx` | Group **🔴 Live** |
-| Proxy | `frontend/vite.config.ts` | `/api` → `http://127.0.0.1:7374` |
+| Proxy | `frontend/vite.config.ts` | `/api` → `DASHBOARD_API_URL` (default `http://127.0.0.1:7374`) |
 | Config | `frontend/src/lib/fusion.ts` | `currency` + `baseUrl` only (non-secret) |
 
 The API key is **never persisted**: it lives in React component state, is sent
 per request, and is dropped when the page reloads.
+
+In production the backend runs on an **Android phone under Termux** (see
+`docs/DEPLOY_LIGHTSAIL.md`). Dependencies there are pinned to **FastAPI 0.115.6 +
+pydantic 1.x**, because pydantic v2 has no Android wheel and would have to
+compile `pydantic-core` from Rust.
 
 ## Running it
 
@@ -54,6 +61,28 @@ Then open the dashboard → tab 💎 → group 🔴 Live.
 > If the browser reports an empty response / HTTP 404 from `/api/...`, a second
 > Vite instance is probably holding port 3000 on another interface without the
 > proxy. Check `netstat -ano | findstr :3000` and keep only one dev server.
+
+### Running on the Termux phone (production)
+
+```bash
+ssh -p 8022 -i ~/.ssh/dice-termux u0_a331@100.110.26.16
+export SVDIR="$PREFIX/var/service"    # non-login SSH shells need this
+sv status dice-api                    # run: dice-api: (pid N) …
+sv down dice-api && sv up dice-api    # restart
+tail -f ~/dice-lab/logs/service/current
+```
+
+- App root `~/dice-lab` (`dice-dashboard/backend/live_api.py`, `lib/stake_api.py`,
+  `config/fusion.env`), bound to `0.0.0.0:7374`, reached only over Tailscale.
+- runit restarts the process if it dies; `termux-wake-lock` is taken inside the
+  service so Android does not freeze it.
+- Push code updates from the PC: `bash dice-dashboard/deploy/termux-sync.sh`
+  (never overwrites the phone's `config/fusion.env`). First-time setup or a
+  rebuilt phone: pipe `dice-dashboard/deploy/termux-setup.sh` over ssh (deps +
+  runit service + Termux:Boot hook, idempotent).
+- After a phone reboot the service returns when Termux is opened; install
+  **Termux:Boot** (F-Droid) for zero-touch start via
+  `~/.termux/boot/10-dice-lab.sh`.
 
 ## Monitor tab (SIM / LIVE)
 
@@ -106,9 +135,36 @@ never leaves the server.
 ```
 
 The 💎 Fusion tab calls this on mount and on **⟳ fusion.env**; the Monitor tab
-re-syncs when a panel reloads the file. Panel edits still save to `localStorage`
-only — to change the file itself use
-`python bin/set-config.py --file config/fusion.env KEY=VALUE`.
+force re-reads it before every SIM and every LIVE run, so it never runs on a
+stale snapshot.
+
+### `POST /api/fusion/config`
+
+Writes whitelisted, non-secret fields back into `config/fusion.env` — the SSOT
+file used by the live engine.
+
+```json
+{ "config": { "maxRounds": 20000, "stopProfit": 0.55 } }
+```
+
+```json
+{ "ok": true, "written": 2, "valid": 2, "path": "config/fusion.env", "config": { ... } }
+```
+
+Behaviour:
+
+- Only keys in `_FUSION_ENV_MAP` (dashboard field → env key) are writable.
+- Secret keys are rejected by pattern (`API_KEY`/`TOKEN`/`SECRET`/…), so a
+  browser can never overwrite `STAKE_API_KEY`.
+- The file is rewritten **atomically** (temp file + replace) and keeps its line
+  order, sections and inline Thai comments.
+- Values that already match are skipped, so saving the whole form does not churn
+  the file (`written: 0` when nothing changed).
+- Floats go through `repr()`, ints through `str(int(float(x)))`, bools as `1`/`0`.
+
+The panel debounces edits ~600 ms, the **Save → fusion.env** button writes
+immediately, and presets/reset write immediately. Status shows
+`saving… / Saved <time> / error`.
 
 ### `POST /api/fusion/live/status`
 
@@ -185,7 +241,7 @@ Failure: `{ "ok": false, "error": "Bet error: ...", "error_type": "..." }`
 | Stop profit / loss | percentage of starting balance; loss disabled by default |
 | Stop on hit | `stopOnHit: true` ends the loop on the first winning round |
 | Balance | bet is clamped to available balance; loop stops below the minimum bet |
-| Bind address | `127.0.0.1` only — never exposed to the LAN |
+| Bind address | loopback locally (`127.0.0.1`); the phone binds `0.0.0.0` but only Tailscale + Caddy can reach port 7374 |
 
 ## Failure you will hit with an empty account
 
