@@ -4,6 +4,8 @@
 # Version 2.0 - Enhanced with safety features and user confirmation
 
 # Variables
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 LIGHTSAIL_HOST="32.236.222.3"
 LIGHTSAIL_USER="ubuntu"
 LIGHTSAIL_KEY="~/.ssh/dice-lab-key.pem"
@@ -25,6 +27,10 @@ check_requirements() {
     fi
     if ! command -v scp &> /dev/null; then
         echo "❌ scp not found. Please install SCP."
+        exit 1
+    fi
+    if ! command -v git &> /dev/null; then
+        echo "❌ git not found. Please install Git."
         exit 1
     fi
     echo "✅ All requirements met"
@@ -61,7 +67,7 @@ check_ssh_connectivity() {
 
 # Function to get current version
 get_current_version() {
-    current_version="v$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")"
+    current_version="v$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo "unknown")"
     echo "Current version: $current_version"
     return 0
 }
@@ -89,15 +95,40 @@ deploy_frontend() {
     echo "=============================="
     
     # Build the frontend
-    cd ~/simulator/dice-dashboard/frontend &&
-    pwd &&
-    echo "Installing dependencies..."
-    npm install --silent
-    echo "Building frontend..."
-    npm run build --silent
-    cd ~
+    (
+        cd "$SCRIPT_DIR/frontend" || exit 1
+        pwd
+        echo "Installing dependencies..."
+        npm install --silent || exit 1
+        echo "Building frontend..."
+        npm run build --silent || exit 1
+    ) || { echo "❌ Frontend build failed"; exit 1; }
     
     echo "✅ Frontend built successfully"
+}
+
+# Function to commit & push changes after successful build
+git_sync() {
+    echo "=============================="
+    echo "    GIT WORKFLOW (ADD/COMMIT/PUSH)"
+    echo "=============================="
+
+    if [[ -z "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
+        echo "✓ Git working tree is clean (nothing to commit)"
+        return 0
+    fi
+
+    git -C "$REPO_ROOT" status --short
+    local default_msg="deploy(dice-dashboard): $(date +%Y-%m-%d_%H:%M)"
+    read -p "Commit message [$default_msg]: " -r commit_msg
+    commit_msg="${commit_msg:-$default_msg}"
+
+    git -C "$REPO_ROOT" add -A && \
+    git -C "$REPO_ROOT" commit -m "$commit_msg" && \
+    git -C "$REPO_ROOT" push || { echo "❌ Git sync failed"; exit 1; }
+
+    get_current_version
+    echo "✅ Git synced ($current_version)"
 }
 
 # Function to deploy to Lightsail
@@ -116,7 +147,7 @@ deploy_to_lightsail() {
     
     # Deploy new files
     echo "Deploying new files..."
-    scp -r -i $LIGHTSAIL_KEY frontend/dist/. $LIGHTSAIL_USER@$LIGHTSAIL_HOST:/var/www/dice/
+    scp -r -i $LIGHTSAIL_KEY "$SCRIPT_DIR/frontend/dist/." $LIGHTSAIL_USER@$LIGHTSAIL_HOST:/var/www/dice/
     
     echo "✅ Frontend deployed to Lightsail"
 }
@@ -130,11 +161,11 @@ deploy_to_termux() {
     read -p "Do you want to deploy backend to Termux phone? (y/N): " -r
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         echo "Deploying backend to Termux phone..."
-        if [ -f "deploy/termux-sync.sh" ]; then
-            bash deploy/termux-sync.sh
+        if [ -f "$SCRIPT_DIR/deploy/termux-sync.sh" ]; then
+            bash "$SCRIPT_DIR/deploy/termux-sync.sh"
             echo "✅ Backend deployed to Termux phone"
         else
-            echo "❌ deploy/termux-sync.sh not found"
+            echo "❌ $SCRIPT_DIR/deploy/termux-sync.sh not found"
         fi
     else
         echo "Skipped backend deployment to Termux phone"
@@ -196,6 +227,7 @@ main() {
     
     echo ""
     deploy_frontend
+    git_sync
     deploy_to_lightsail
     deploy_to_termux
     verify_deployment
