@@ -10,9 +10,10 @@ const SettingsPanel = () => {
   const [theme, setTheme] = useState<'dark' | 'light' | 'auto'>('dark')
 
   return (
-    <div className="grid grid-cols-3 gap-6">
-      {/* Game Control Settings */}
-      <div className="card col-span-2">
+    <div className="h-full overflow-y-auto pr-1">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pb-4">
+        {/* Game Control Settings */}
+        <div className="card lg:col-span-2">
         <h2 className="text-lg font-bold mb-6">🎮 Game Control Settings</h2>
         
         <div className="space-y-6">
@@ -27,8 +28,10 @@ const SettingsPanel = () => {
                   <div className="text-xs text-muted">Start simulation immediately on page load</div>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Auto Start Session"
                   onClick={() => setAutoStart(!autoStart)}
-                  className={`w-12 h-6 rounded-full relative ${autoStart ? 'bg-accent' : 'bg-border'}`}
+                  className={`w-12 h-6 rounded-full relative shrink-0 ${autoStart ? 'bg-accent' : 'bg-border'}`}
                 >
                   <div className={`absolute w-4 h-4 rounded-full bg-white transition-transform ${autoStart ? 'translate-x-7' : 'translate-x-1'}`} />
                 </button>
@@ -75,8 +78,10 @@ const SettingsPanel = () => {
                   <div className="text-xs text-muted">Play sounds for wins, losses, and alerts</div>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Enable Sound Effects"
                   onClick={() => setEnableSound(!enableSound)}
-                  className={`w-12 h-6 rounded-full relative ${enableSound ? 'bg-accent' : 'bg-border'}`}
+                  className={`w-12 h-6 rounded-full relative shrink-0 ${enableSound ? 'bg-accent' : 'bg-border'}`}
                 >
                   <div className={`absolute w-4 h-4 rounded-full bg-white transition-transform ${enableSound ? 'translate-x-7' : 'translate-x-1'}`} />
                 </button>
@@ -88,8 +93,10 @@ const SettingsPanel = () => {
                   <div className="text-xs text-muted">Show desktop notifications for important events</div>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Enable Notifications"
                   onClick={() => setEnableNotifications(!enableNotifications)}
-                  className={`w-12 h-6 rounded-full relative ${enableNotifications ? 'bg-accent' : 'bg-border'}`}
+                  className={`w-12 h-6 rounded-full relative shrink-0 ${enableNotifications ? 'bg-accent' : 'bg-border'}`}
                 >
                   <div className={`absolute w-4 h-4 rounded-full bg-white transition-transform ${enableNotifications ? 'translate-x-7' : 'translate-x-1'}`} />
                 </button>
@@ -237,6 +244,7 @@ const SettingsPanel = () => {
           </div>
         </div>
       </div>
+    </div>
     </div>
   )
 }

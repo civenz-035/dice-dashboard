@@ -928,32 +928,42 @@ This uses real money.`,
               </span>
             )}
 
+            {strategies.length > 0 && (
+              <span className="text-[10px] text-success mr-1">
+                👆 คลิกชื่อด้านล่างเพื่อโหลดใช้งาน
+              </span>
+            )}
+
             {strategies.map((strategy) => {
               const isActive = strategy.name === activeStrategy
               return (
                 <span
                   key={strategy.name}
-                  className={`inline-flex items-center rounded-lg border text-xs transition-colors ${
+                  className={`inline-flex items-center rounded-lg border text-xs transition-all ${
                     isActive
-                      ? 'border-accent bg-accent/15 text-accent'
-                      : 'border-border bg-surface/60 text-muted hover:border-accent hover:text-accent'
+                      ? 'border-accent bg-accent/15 text-accent shadow-sm'
+                      : 'border-border bg-surface/60 text-muted hover:border-accent hover:text-accent hover:bg-accent/5'
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => applyStrategy(strategy)}
-                    title={`โหลด “${strategy.name}” ลง fusion.env`}
-                    className="pl-2.5 pr-1 py-1.5"
+                    title={`📥 โหลด "${strategy.name}" ลง fusion.env`}
+                    className="pl-2.5 pr-1 py-1.5 flex items-center gap-1 font-medium"
                   >
-                    {isActive ? '● ' : ''}
+                    {isActive ? (
+                      <span className="text-success">✓</span>
+                    ) : (
+                      <span className="opacity-50">📥</span>
+                    )}
                     {strategy.name}
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleDeleteStrategy(strategy.name)}
                     disabled={strategyBusy}
-                    title={`ลบ “${strategy.name}”`}
-                    className="pr-2 pl-1 py-1.5 opacity-60 hover:opacity-100 hover:text-danger disabled:opacity-30"
+                    title={`ลบ "${strategy.name}"`}
+                    className="pr-2 pl-1 py-1.5 opacity-60 hover:opacity-100 hover:text-danger disabled:opacity-30 text-sm"
                   >
                     ×
                   </button>

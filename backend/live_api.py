@@ -43,8 +43,11 @@ from pydantic import BaseModel
 
 from lib.stake_api import StakeClient, StakeAPIError, StakeAuthError, StakeBetError
 
-# Import bet history functionality
-from .bet_history import add_bet_record, get_bet_history, clear_bet_history, get_bet_history_by_mode, get_bet_history_by_id, delete_bet_record, update_bet_record
+# Import bet history functionality (supports both direct script execution and package import)
+_BACKEND_DIR = str(Path(__file__).resolve().parent)
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
+from bet_history import add_bet_record, get_bet_history, clear_bet_history, get_bet_history_by_mode, get_bet_history_by_id, delete_bet_record, update_bet_record
 
 # ══════════════════════════════════════════════════════════════════
 # FastAPI App Setup
