@@ -305,14 +305,15 @@ const FusionMonitor = () => {
   }
 
   // Keep the monitor on config/fusion.env: sync once on mount, then whenever
-  // another panel reloads the file. Never swaps config mid-run.
+  // another panel reloads or saves the file. Never swaps config mid-run.
   useEffect(() => {
     const apply = () => {
-      // Never swap the config under a run in progress; startSim reloads it.
+      // Never swap the config under a run in progress; starts reload it.
       if (statusRef.current === 'running') return
       const fresh = loadFusionConfig()
       configRef.current = fresh
       setConfig(fresh)
+      setLiveRounds(fresh.maxRounds || 10)
       simRef.current = createFusionState(fresh)
       publish()
     }
@@ -355,10 +356,13 @@ const FusionMonitor = () => {
     }, 90)
   }, [speed, tick])
 
-  const startSim = useCallback(() => {
-    const fresh = loadFusionConfig()
+  const startSim = useCallback(async () => {
+    // Re-read the SSOT file so SIM always runs the values saved in fusion.env.
+    const source = await syncFusionConfigFromEnv(true)
+    const fresh = source?.config ?? loadFusionConfig()
     configRef.current = fresh
     setConfig(fresh)
+    setLiveRounds(fresh.maxRounds || 10)
     replayRef.current = null
     simRef.current = createFusionState(fresh)
     statusRef.current = 'running'
@@ -545,6 +549,14 @@ const FusionMonitor = () => {
     if (!apiKey.trim()) {
       setLiveStatus({ error: 'Enter your Stake API key' })
       return
+    }
+    // Re-read config/fusion.env right before betting so LIVE is guaranteed to
+    // use the same values the Fusion tab just saved (not a stale snapshot).
+    const source = await syncFusionConfigFromEnv(true)
+    if (source) {
+      configRef.current = source.config
+      setConfig(source.config)
+      setLiveRounds((prev) => Math.min(prev, source.config.maxRounds || prev))
     }
     const cfg = configRef.current
     const currency = (cfg.currency ?? 'pol').toUpperCase()

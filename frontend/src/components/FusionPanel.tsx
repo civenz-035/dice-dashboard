@@ -6,6 +6,7 @@ import {
   DEFAULT_FUSION,
   loadFusionConfig,
   saveFusionConfig,
+  saveFusionConfigToEnv,
   syncFusionConfigFromEnv,
 } from '../lib/fusion'
 
@@ -107,6 +108,56 @@ const FusionPanel = () => {
   const [envError, setEnvError] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
   const syncedOnce = useRef(false)
+
+  // File write-back state ("Saved → config/fusion.env")
+  const [fileState, setFileState] = useState<{
+    status: 'idle' | 'saving' | 'saved' | 'error'
+    message?: string
+  }>({ status: 'idle' })
+  const fileSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const persistToFile = async (cfg: FusionConfig) => {
+    setFileState({ status: 'saving' })
+    const result = await saveFusionConfigToEnv(cfg)
+    if (!result.ok) {
+      setFileState({ status: 'error', message: result.error })
+      return
+    }
+    setFileState({
+      status: 'saved',
+      message: result.path ?? 'config/fusion.env',
+    })
+    setEnvSource((prev) => ({
+      config: cfg,
+      path: result.path ?? prev?.path ?? 'config/fusion.env',
+      mtime: result.mtime ?? prev?.mtime ?? null,
+    }))
+    setEnvError(null)
+  }
+
+  /** Debounced write: field edits reach the file shortly after you stop. */
+  const scheduleFileSave = (cfg: FusionConfig) => {
+    if (fileSaveTimer.current !== null) clearTimeout(fileSaveTimer.current)
+    setFileState({ status: 'saving' })
+    fileSaveTimer.current = setTimeout(() => {
+      fileSaveTimer.current = null
+      void persistToFile(cfg)
+    }, 600)
+  }
+
+  const flushFileSave = async (cfg: FusionConfig) => {
+    if (fileSaveTimer.current !== null) {
+      clearTimeout(fileSaveTimer.current)
+      fileSaveTimer.current = null
+    }
+    await persistToFile(cfg)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (fileSaveTimer.current !== null) clearTimeout(fileSaveTimer.current)
+    }
+  }, [])
 
   const syncFromFile = async (force = false) => {
     setSyncing(true)
@@ -253,8 +304,9 @@ const FusionPanel = () => {
   const setValue = <K extends keyof FusionConfig>(key: K, value: FusionConfig[K]) => {
     const newConfig = { ...config, [key]: value }
     setConfig(newConfig)
-    // Auto-save on change
+    // Browser cache first (instant), then debounce the real fusion.env write.
     saveFusionConfig(newConfig)
+    scheduleFileSave(newConfig)
     setLastSaved(new Date())
   }
 
@@ -262,18 +314,21 @@ const FusionPanel = () => {
     const newConfig = { ...config, ...values }
     setConfig(newConfig)
     saveFusionConfig(newConfig)
+    void flushFileSave(newConfig)
     setActiveGroup('core')
     setLastSaved(new Date())
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
     saveFusionConfig(config)
+    await flushFileSave(config)
     setLastSaved(new Date())
   }
 
   const handleReset = () => {
     setConfig(DEFAULT_FUSION)
     saveFusionConfig(DEFAULT_FUSION)
+    void flushFileSave(DEFAULT_FUSION)
     setLastSaved(new Date())
   }
 
@@ -672,10 +727,11 @@ const FusionPanel = () => {
               {syncing ? 'Loading…' : '⟳ fusion.env'}
             </button>
             <button
-              onClick={handleSave}
+              onClick={() => void handleSave()}
               className="px-4 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold hover:brightness-110 transition"
+              title="Write these values into config/fusion.env"
             >
-              Save ✓
+              Save → fusion.env
             </button>
             <button
               onClick={handleReset}
@@ -687,7 +743,7 @@ const FusionPanel = () => {
         </div>
 
         {/* ── SSOT source (config/fusion.env) ────────────────────── */}
-        <div className="mt-1.5 text-[10px]">
+        <div className="mt-1.5 text-[10px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
           {envSource ? (
             <span className="text-success">
               ✓ Loaded from <span className="font-mono">{envSource.path}</span>
@@ -699,6 +755,17 @@ const FusionPanel = () => {
             <span className={envError ? 'text-danger' : 'text-muted'}>
               {envError ?? 'Loading config/fusion.env…'}
             </span>
+          )}
+          {fileState.status === 'saving' && (
+            <span className="text-muted">· writing config/fusion.env…</span>
+          )}
+          {fileState.status === 'saved' && (
+            <span className="text-success">
+              · saved <span className="font-mono">{fileState.message}</span>
+            </span>
+          )}
+          {fileState.status === 'error' && (
+            <span className="text-danger">· file save failed: {fileState.message}</span>
           )}
         </div>
 
@@ -761,9 +828,9 @@ const FusionPanel = () => {
         </div>
 
         <p className="text-[10px] text-muted mt-3">
-          Edits save to this browser · ⟳ fusion.env reloads the SSOT file · run
-          <span className="font-mono"> python bin/set-config.py --file config/fusion.env KEY=VALUE </span>
-          to write the file itself
+          Edits write straight to <span className="font-mono">config/fusion.env</span>{' '}
+          (debounced) · <span className="font-mono">⟳ fusion.env</span> reloads the file ·
+          the live monitor re-reads the file before every run
         </p>
       </div>
     </div>

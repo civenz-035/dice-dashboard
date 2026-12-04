@@ -5,6 +5,7 @@ Proxies requests to lib/stake_api.py for real Stake betting using the Fusion eng
 
 Endpoints:
   GET  /api/fusion/config                - Read FusionConfig from config/fusion.env
+  POST /api/fusion/config                - Write non-secret FusionConfig into config/fusion.env
   POST /api/fusion/live/status           - Check API connection + get balance
   POST /api/fusion/live/run              - Run live fusion bot (blocking, returns on finish)
   POST /api/fusion/live/start            - Start live fusion bot in background (returns jobId)
@@ -20,6 +21,7 @@ import os
 import random
 import re
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -298,6 +300,171 @@ def fusion_config_from_env(env: dict[str, str]) -> dict[str, Any]:
         except ValueError:
             continue
     return out
+
+
+# ── write side: dashboard → config/fusion.env (SSOT) ───────────────
+# The dashboard used to persist edits only in localStorage, so reloading
+# the page (and the live monitor) snapped back to the old file values.
+# These helpers write the whitelisted keys back into the real file while
+# preserving comments, ordering, the API key, and every unrelated line.
+
+_ENV_KEYS_BY_FIELD: dict[str, str] = {field: key for field, key, _ in _FUSION_ENV_MAP}
+_ENV_KINDS_BY_FIELD: dict[str, str] = {field: kind for field, _, kind in _FUSION_ENV_MAP}
+_ENV_KINDS_BY_KEY: dict[str, str] = {key: kind for _, key, kind in _FUSION_ENV_MAP}
+_SECRET_KEY_RE = re.compile(
+    r"(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_?KEY|CREDENTIAL)",
+    re.IGNORECASE,
+)
+
+
+def _is_secret_key(key: str) -> bool:
+    return bool(_SECRET_KEY_RE.search(str(key or "")))
+
+
+def _same_env_value(kind: str, old: str, new: str) -> bool:
+    """True when the on-disk text already means the requested value."""
+    if kind == "str":
+        return old.strip() == new.strip()
+    if kind == "bool":
+        return (old.strip().lower() in ("1", "true", "yes", "on")) == (new == "1")
+    try:
+        return float(old) == float(new)
+    except ValueError:
+        return False
+
+
+def _format_env_value(field: str, value: Any) -> Optional[str]:
+    """Coerce one dashboard value into the text stored in fusion.env."""
+    kind = _ENV_KINDS_BY_FIELD.get(field)
+    if kind is None:
+        return None
+    if kind == "bool":
+        if isinstance(value, str):
+            return "1" if value.strip().lower() in ("1", "true", "yes", "on") else "0"
+        return "1" if bool(value) else "0"
+    if kind == "str":
+        text = str(value).replace("\r", " ").replace("\n", " ").strip()
+        return text or None
+    if kind == "int":
+        try:
+            return str(int(float(value)))
+        except (TypeError, ValueError):
+            return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    # repr() keeps the shortest round-trip form (70.88530943 stays exact).
+    return repr(number)
+
+
+def write_fusion_env(updates: dict[str, Any]) -> dict[str, Any]:
+    """Write whitelisted dashboard fields into config/fusion.env.
+
+    Returns {"written": n, "valid": m, "path": Path}. Secret keys and unknown
+    fields are ignored, so a browser can never overwrite STAKE_API_KEY.
+    Keys whose value is already on disk are skipped to keep the file stable
+    (no needless "0" → "0.0" churn when the UI saves the whole config).
+    """
+    path = fusion_env_path()
+    accepted: dict[str, str] = {}
+    for field, value in (updates or {}).items():
+        key = _ENV_KEYS_BY_FIELD.get(str(field))
+        if not key or _is_secret_key(key):
+            continue
+        formatted = _format_env_value(str(field), value)
+        if formatted is not None:
+            accepted[key] = formatted
+
+    if not accepted:
+        return {"written": 0, "valid": 0, "path": path}
+
+    if path.exists():
+        current = read_env_file(path)
+        clean = {
+            key: value
+            for key, value in accepted.items()
+            if not (
+                key in current
+                and _same_env_value(_ENV_KINDS_BY_KEY[key], current[key], value)
+            )
+        }
+    else:
+        clean = dict(accepted)
+
+    if not clean:
+        return {"written": 0, "valid": len(accepted), "path": path}
+
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines_out = [f"{key}={value}" for key, value in clean.items()]
+        path.write_text("\n".join(lines_out) + "\n", encoding="utf-8")
+        return {"written": len(clean), "valid": len(accepted), "path": path}
+
+    text = path.read_text(encoding="utf-8", errors="replace")
+    raw_lines = text.splitlines()
+
+    # Recover inline comments first: values are parsed from the file, but
+    # comments must survive the rewrite.
+    trailing_comments: dict[str, str] = {}
+    for raw in raw_lines:
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#") or "=" not in raw:
+            continue
+        key, _, rest = raw.partition("=")
+        _, sep, comment = rest.partition("#")
+        if sep:
+            trailing_comments[key.strip()] = comment.strip()
+
+    lines_out: list[str] = []
+    updated_keys: set[str] = set()
+    for raw in raw_lines:
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#") or "=" not in raw:
+            lines_out.append(raw)
+            continue
+        key, _, _rest = raw.partition("=")
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        if key in clean and not _is_secret_key(key):
+            new_line = f"{key}={clean[key]}"
+            comment = trailing_comments.get(key)
+            if comment:
+                new_line += f"  #{comment}"
+            lines_out.append(new_line)
+            updated_keys.add(key)
+        else:
+            lines_out.append(raw)
+
+    new_keys = set(clean) - updated_keys
+    if new_keys:
+        lines_out.append("")
+        lines_out.append("# [New keys added by dice-dashboard]")
+        for key in sorted(new_keys):
+            lines_out.append(f"{key}={clean[key]}")
+
+    # Atomic replace so a crash cannot truncate the SSOT file.
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    fd, tmp_path = tempfile.mkstemp(prefix=".fusion_env_", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(lines_out) + "\n")
+        try:
+            os.chmod(tmp_path, os.stat(path).st_mode & 0o777)
+        except OSError:
+            pass
+        os.replace(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+    return {"written": len(clean), "valid": len(accepted), "path": path}
+
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -880,6 +1047,52 @@ async def get_fusion_config() -> dict[str, Any]:
         "path": display,
         "mtime": mtime,
         "keys": len(env),
+        "config": fusion_config_from_env(env),
+    }
+
+
+# ══════════════════════════════════════════════════════════════════
+# Write-back: dashboard → config/fusion.env
+# ══════════════════════════════════════════════════════════════════
+
+@app.post("/api/fusion/config")
+async def update_fusion_config(payload: dict[str, Any]) -> dict[str, Any]:
+    """Persist dashboard edits into config/fusion.env.
+
+    The file is the SSOT for both engines, so this is the only place the UI
+    writes settings. Secrets (STAKE_API_KEY) and unknown keys are ignored.
+    """
+    updates = payload.get("config") if isinstance(payload, dict) else None
+    if not isinstance(updates, dict):
+        updates = {k: v for k, v in (payload or {}).items() if k != "config"}
+
+    result = write_fusion_env(updates)
+    written = int(result["written"])
+    valid = int(result.get("valid", 0))
+    path: Path = result["path"]
+
+    if valid == 0:
+        return {
+            "ok": False,
+            "error": "No writable fusion config keys supplied",
+            "path": str(path),
+        }
+
+    env = read_env_file(path)
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        mtime = None
+    try:
+        display = path.resolve().relative_to(REPO_ROOT).as_posix()
+    except (ValueError, OSError):
+        display = str(path)
+
+    return {
+        "ok": True,
+        "path": display,
+        "mtime": mtime,
+        "written": written,
         "config": fusion_config_from_env(env),
     }
 

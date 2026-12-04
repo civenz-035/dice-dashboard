@@ -116,6 +116,71 @@ export function saveFusionConfig(cfg: FusionConfig): void {
   }
 }
 
+// ── SSOT write: dashboard → config/fusion.env ───────────────────────
+// Save used to stop at localStorage, so a reload re-synced the old file
+// values and every edit appeared to snap back. This POSTs the whitelisted
+// fields to the backend, which rewrites the real fusion.env (comments and
+// secret keys preserved) and returns the values it actually stored.
+
+export type FusionSaveResult = {
+  ok: boolean
+  path?: string
+  mtime?: number
+  written?: number
+  error?: string
+}
+
+export async function saveFusionConfigToEnv(
+  cfg: FusionConfig,
+): Promise<FusionSaveResult> {
+  try {
+    const res = await fetch('/api/fusion/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: cfg }),
+    })
+    const text = await res.text()
+    if (!text) {
+      return {
+        ok: false,
+        error: `Backend returned an empty response (HTTP ${res.status}). Start it with: cd dice-dashboard/backend && python live_api.py`,
+      }
+    }
+    const data = JSON.parse(text)
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `HTTP ${res.status}` }
+    }
+
+    // Keep the browser cache exactly in step with what the file now holds.
+    if (data.config) {
+      const merged: FusionConfig = {
+        ...DEFAULT_FUSION,
+        ...(data.config as Partial<FusionConfig>),
+      }
+      saveFusionConfig(merged)
+      syncedThisSession = {
+        config: merged,
+        path: typeof data.path === 'string' ? data.path : 'config/fusion.env',
+        mtime: typeof data.mtime === 'number' ? data.mtime : null,
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(FUSION_SYNC_EVENT, { detail: syncedThisSession }),
+        )
+      }
+    }
+
+    return {
+      ok: true,
+      path: typeof data.path === 'string' ? data.path : undefined,
+      mtime: typeof data.mtime === 'number' ? data.mtime : undefined,
+      written: typeof data.written === 'number' ? data.written : undefined,
+    }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Save failed' }
+  }
+}
+
 // ── SSOT sync: config/fusion.env → dashboard ───────────────────────
 // The file is the source of truth for both engines, so the dashboard
 // pulls it through the backend (GET /api/fusion/config) instead of
