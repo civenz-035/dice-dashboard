@@ -83,6 +83,8 @@ tail -f ~/dice-lab/logs/service/current
 
 รายละเอียดเต็ม (Caddy, recovery, ต้นทุน, teardown):
 [`docs/DEPLOY_LIGHTSAIL.md`](docs/DEPLOY_LIGHTSAIL.md)
+และ runbook รวมทุกอย่าง (inventory, health check, failure table, QA checklist):
+[`../docs/RUNBOOK.md`](../docs/RUNBOOK.md)
 
 ## ⚙️ ค่าตั้งต้น (SSOT)
 

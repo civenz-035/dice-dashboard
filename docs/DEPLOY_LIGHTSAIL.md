@@ -5,6 +5,10 @@ reverse-proxied over **Tailscale to the Termux phone** (`100.110.26.16:7374`).
 That split exists because Stake (behind Cloudflare) rejects bets from AWS
 datacenter IPs, so the live API must stay on a residential connection.
 
+> Inventory, recovery scenarios, failure table and the QA checklist live in
+> [`docs/RUNBOOK.md`](../../docs/RUNBOOK.md). This page is the step-by-step
+> deploy guide.
+
 The phone was chosen over the home PC because it can stay up 24/7 without
 leaving a desktop running. It shares the home WAN IP, so LIVE behaves exactly
 as it did on the PC.
@@ -22,8 +26,9 @@ as it did on the PC.
 | SSH | `ssh -i ~/.ssh/dice-lab-key.pem ubuntu@32.236.222.3` |
 | Region | `ap-southeast-2` |
 
-`inactive (dead)` for `dice-api` on the box is **expected**: the box does not run
-the FastAPI anymore.
+The box still has a `dice-api` systemd unit. It may show `active`; it is
+**unused** because Caddy proxies `/api/*` to the phone. Do not "fix" `/api` by
+starting it, and do not point Caddy at `127.0.0.1:7374`.
 
 ## The API host: Termux phone
 
@@ -37,9 +42,9 @@ the FastAPI anymore.
 | Logs | `~/dice-lab/logs/service/current` (svlogd, timestamped) |
 | Health | `curl -s http://100.110.26.16:7374/api/health` |
 
-Python deps are pinned for Android: **FastAPI 0.115.6 + pydantic 1.x** (pure
-wheels). FastAPI ≥ 0.120 needs pydantic v2, which has no Termux wheel and would
-have to compile pydantic-core from Rust.
+Python deps are pinned for Android: **FastAPI 0.115.6 + pydantic 1.10.27 +
+uvicorn 0.52.4** (pure wheels, Python 3.14.x). FastAPI ≥ 0.120 needs pydantic v2,
+which has no Termux wheel and would have to compile pydantic-core from Rust.
 
 ### Control the service on the phone
 
@@ -200,6 +205,23 @@ second is `502`, Caddy is pointing at the wrong Tailscale IP
 
 Use the frontend-only steps above. If the Caddyfile is ever clobbered, restore
 the `handle /api/*` block that proxies to `100.110.26.16:7374`.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Public `/api/*` returns **502** | phone asleep, Termux killed, runit down, Tailscale off | open Termux → `~/dice-lab/start-api.sh`; check `sv status dice-api`; check Tailscale |
+| Public 502 but `curl http://100.110.26.16:7374/api/health` is 200 | Caddy target wrong | `sudo grep reverse_proxy /etc/caddy/Caddyfile` → must be `100.110.26.16:7374`; `sudo systemctl reload caddy` |
+| `sv: unable to change to service directory` | `SVDIR` not set in a non-login SSH shell | `export SVDIR="$PREFIX/var/service"` |
+| Edited `run` file has no effect | `sv up` does not restart a running service | `sv restart dice-api` |
+| Dashboard still shows old values | browser cache while `/api` was down | fix the API, then press **⟳ fusion.env** |
+| Fusion edit snaps back | `POST /api/fusion/config` failed | check the red status line; test the endpoint with `curl` |
+| `git push` says `remote: fatal error in commit_refs_rules` | GitHub's rule engine failed (≈ HTTP 500), **not** a rule violation | retry; diagnose with `gh api "repos/civenz-035/math-simulator/rulesets?includes_parents=true" --jq length` → `0` means server-side |
+| `git push` says `GH013: Repository rule violations` | a real ruleset rule failed | fix commit message / author email, or add a bypass at <https://github.com/civenz-035/math-simulator/settings/rules> |
+
+Note: `/opt/dice-lab` on the box is at an old HEAD (`2cccb70`) because deploys
+are `scp`-based. `git reset --hard origin/master` there would replace the
+deployed files with the old tree — don't do it without re-deploying.
 
 ## Security notes
 

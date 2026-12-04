@@ -78,22 +78,71 @@ Constraints for each level:
 <!-- BEGIN repo deployment topology -->
 # Deployment topology (dice-dashboard)
 
-- Built frontend + Caddy/TLS live on the Lightsail box `dice-lab`
-  (`32.236.222.3` → <https://32-236-222-3.sslip.io>), web root `/var/www/dice`.
-- `/api/*` is **not** on the box. Caddy proxies it over Tailscale to the Android
-  phone running Termux: `100.110.26.16:7374` (runit service `dice-api`, app root
-  `~/dice-lab`, logs in `~/dice-lab/logs/service/`). Stake sits behind
-  Cloudflare and rejects AWS datacenter IPs, so bets must leave from a
-  residential connection.
-- The phone's `~/dice-lab/config/fusion.env` is the LIVE SSOT; the Fusion tab
-  writes it through `POST /api/fusion/config`.
-- `deploy/lightsail-setup.sh` and `deploy/publish.sh` describe the retired
-  all-on-the-box design — do not run them (the first rewrites the Caddyfile to a
-  loopback proxy and breaks `/api`).
-- Termux deps are pinned: FastAPI 0.115.6 + pydantic 1.x — pydantic v2 has no
-  Android wheel and would have to build `pydantic-core` from Rust.
-- First-time / rebuilt phone: pipe `deploy/termux-setup.sh` over ssh (deps +
-  runit service + boot hook, idempotent). Routine backend changes:
-  `deploy/termux-sync.sh`. Frontend changes: `npm run build` + copy `dist/` to
-  `/var/www/dice`.
+**Full runbook: `../docs/RUNBOOK.md`** (inventory, deploy, recovery, failure
+table, QA checklist). Read it before touching production.
+
+## Where it runs
+
+- Built frontend + Caddy/TLS: Lightsail `dice-lab`, `32.236.222.3` →
+  <https://32-236-222-3.sslip.io>, web root `/var/www/dice`, config
+  `/etc/caddy/Caddyfile` (`handle /api/*` → `reverse_proxy 100.110.26.16:7374`).
+- `/api/*`: **not** on the box. It runs on an Android phone under Termux at
+  `100.110.26.16:7374` (Tailscale). Stake sits behind Cloudflare and rejects AWS
+  datacenter IPs, so bets must leave from a residential connection.
+- The Lightsail `dice-api` systemd unit may be `active` but is **unused** —
+  Caddy does not proxy to it. Do not "fix" `/api` by starting it.
+- Nothing runs on the home PC (dev only; port 7374 free).
+
+## Phone access
+
+```bash
+ssh -p 8022 -i ~/.ssh/dice-termux u0_a331@100.110.26.16   # port 8022, not 22
+export SVDIR="$PREFIX/var/service"      # required in non-login shells
+sv status dice-api
+sv restart dice-api                     # `sv up` does NOT restart a running service
+tail -f ~/dice-lab/logs/service/current
+```
+
+App root `~/dice-lab` (`dice-dashboard/backend/live_api.py`,
+`lib/stake_api.py`, `config/fusion.env`); service `$PREFIX/var/service/dice-api`
+(runit, `termux-wake-lock`); boot hook `~/.termux/boot/10-dice-lab.sh`
+(Termux:Boot); deps `fastapi==0.115.6` + `pydantic 1.x` + `uvicorn==0.52.4`;
+Python 3.14.x.
+
+## Config
+
+- `~/dice-lab/config/fusion.env` on the phone is the LIVE SSOT (33 writable
+  keys). The 💎 Fusion tab writes it through `POST /api/fusion/config`
+  (whitelisted keys, atomic rewrite, skips no-ops, rejects `*_API_KEY`/`TOKEN`/
+  `SECRET`). Monitor force-re-reads it before SIM and LIVE.
+- The tracked `config/fusion.env` (repo/PC) keeps `STAKE_API_KEY` empty on
+  purpose. The key is never stored — it is pasted into the LIVE bar per session.
+- Backup: `scp -P 8022 -i ~/.ssh/dice-termux u0_a331@100.110.26.16:~/dice-lab/config/fusion.env config/fusion.env.phone-YYYYMMDD`
+  (never commit that copy).
+
+## Deploy
+
+- First time / rebuilt phone: pipe `deploy/termux-setup.sh` over ssh (deps +
+  runit service + boot hook, idempotent).
+- Routine backend: `bash deploy/termux-sync.sh` (add `--config` to seed the
+  config only if missing; never overwrites it).
+- Frontend: `npm run build` then copy `dist/` to `/var/www/dice`.
+- **Never run** `deploy/publish.sh` or `deploy/lightsail-setup.sh` — the latter
+  rewrites the Caddyfile to a loopback proxy and breaks `/api`. Never
+  `git reset --hard` in `/opt/dice-lab` (files were scp'd; HEAD is old
+  `2cccb70`).
+
+## Failure hints
+
+| Symptom | Meaning |
+|---|---|
+| public `/api/*` 502 | phone asleep / Termux killed / runit down / Tailscale off |
+| 502 but phone health 200 | Caddy points at the wrong IP |
+| Fusion edits snap back | POST failed (no backend or file not writable) |
+| `fatal error in commit_refs_rules` on push | GitHub-side rule engine, retry; repo has 0 rulesets |
+
+Real LIVE betting with a valid key is **not yet verified end-to-end** (the key
+is never stored). UI tests: `StableNumberInput` commits on blur — press Tab/Enter
+after filling.
 <!-- END repo deployment topology -->
+

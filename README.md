@@ -165,7 +165,8 @@ dice-dashboard/
 
 ## Documentation
 
-- `docs/DEPLOY_LIGHTSAIL.md` — production topology (Lightsail + Termux phone), deploy, recovery
+- `../docs/RUNBOOK.md` — **operations runbook**: inventory, health checks, deploy, recovery, failure table, QA checklist
+- `docs/DEPLOY_LIGHTSAIL.md` — production topology (Lightsail + Termux phone), deploy, troubleshooting
 - `docs/FUSION_LIVE_API.md` — live betting endpoints, safety limits, how to run
 - `docs/TEST_REPORT.md` — last manual verification pass
 - `tests/README.md` — how to run the engine tests
