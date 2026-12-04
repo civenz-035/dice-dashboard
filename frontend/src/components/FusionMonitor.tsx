@@ -272,7 +272,7 @@ const FusionMonitor = () => {
   const [liveCurrency, setLiveCurrency] = useState<string | null>(null)
   const [liveRounds, setLiveRounds] = useState(() => config.maxRounds || 10)
 
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const timerRef = useRef<ReturnType<typeof setInterval> | number | null>(null)
   const chartRef = useRef<HTMLDivElement | null>(null)
   const simRef = useRef<FusionState>(createFusionState(config))
   const configRef = useRef<FusionConfig>(config)
@@ -294,7 +294,12 @@ const FusionMonitor = () => {
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
-      clearInterval(timerRef.current)
+      // Handle both setInterval and requestAnimationFrame
+      if (typeof timerRef.current === 'number') {
+        cancelAnimationFrame(timerRef.current)
+      } else {
+        clearInterval(timerRef.current)
+      }
       timerRef.current = null
     }
   }
@@ -377,28 +382,58 @@ const FusionMonitor = () => {
 
   const startTimer = useCallback(() => {
     clearTimer()
-    timerRef.current = setInterval(() => {
-      for (let i = 0; i < speed; i += 1) {
-        if (statusRef.current !== 'running') break
-        tick()
+    // Use requestAnimationFrame for better tab visibility handling
+    let lastTime = performance.now()
+    let accumulated = 0
+    const interval = 90 // ms between ticks
+    
+    const loop = (now: number) => {
+      if (statusRef.current !== 'running') return
+      
+      const delta = now - lastTime
+      lastTime = now
+      accumulated += delta
+      
+      // Process multiple ticks if we fell behind (tab was backgrounded)
+      while (accumulated >= interval && statusRef.current === 'running') {
+        for (let i = 0; i < speedRef.current; i += 1) {
+          if (statusRef.current !== 'running') break
+          tick()
+        }
+        accumulated -= interval
       }
+      
       publish()
-    }, 90)
-  }, [speed, tick])
+      
+      if (statusRef.current === 'running') {
+        timerRef.current = requestAnimationFrame(loop)
+      }
+    }
+    
+    timerRef.current = requestAnimationFrame(loop)
+  }, [tick])
 
   const startSim = useCallback(async () => {
-    // Re-read the SSOT file so SIM always runs the values saved in fusion.env.
-    const source = await syncFusionConfigFromEnv(true)
-    const fresh = source?.config ?? loadFusionConfig()
-    configRef.current = fresh
-    setConfig(fresh)
-    setLiveRounds(fresh.maxRounds || 10)
-    replayRef.current = null
-    simRef.current = createFusionState(fresh)
-    statusRef.current = 'running'
-    setStatus('running')
-    publish()
-    startTimer()
+    try {
+      console.log('[FusionMonitor] Starting SIM...')
+      // Re-read the SSOT file so SIM always runs the values saved in fusion.env.
+      const source = await syncFusionConfigFromEnv(true)
+      const fresh = source?.config ?? loadFusionConfig()
+      configRef.current = fresh
+      setConfig(fresh)
+      setLiveRounds(fresh.maxRounds || 10)
+      replayRef.current = null
+      simRef.current = createFusionState(fresh)
+      statusRef.current = 'running'
+      setStatus('running')
+      publish()
+      startTimer()
+      console.log('[FusionMonitor] SIM started successfully')
+    } catch (err) {
+      console.error('[FusionMonitor] Failed to start SIM:', err)
+      statusRef.current = 'stopped'
+      setStatus('stopped')
+    }
   }, [startTimer])
 
   const pause = () => {
@@ -589,6 +624,17 @@ const FusionMonitor = () => {
       setLiveRounds((prev) => Math.min(prev, source.config.maxRounds || prev))
     }
     const cfg = configRef.current
+    
+    // DEBUG: Log config values being sent to backend
+    console.log('🔍 LIVE Config Debug:', {
+      mainMode: cfg.mainMode,
+      autoCalBaseBet: cfg.autoCalBaseBet,
+      wagerBetPct: cfg.wagerBetPct,
+      manualBaseBet: cfg.manualBaseBet,
+      startBalance: cfg.startBalance,
+      minBet: cfg.minBet,
+    })
+    
     const currency = (cfg.currency ?? 'pol').toUpperCase()
     const modeLabel = cfg.mainMode === 1 ? '1 (WAGER)' : '2 (PROFIT)'
     const baseLabel = cfg.autoCalBaseBet
@@ -760,8 +806,11 @@ const FusionMonitor = () => {
 
       switch (e.key.toLowerCase()) {
         case 's':
-          if (modeRef.current === 'sim') startSim()
-          else void runLiveRef.current()
+          if (modeRef.current === 'sim') {
+            void startSim()
+          } else {
+            void runLiveRef.current()
+          }
           break
         case 'x':
           stop()
@@ -851,7 +900,7 @@ const FusionMonitor = () => {
   const last = state.lastRoll
 
   return (
-    <div className="relative h-full min-h-0">
+    <div className="relative h-full min-h-0 flex flex-col gap-2">
       <style>{`
         .custom-scrollbar::-webkit-scrollbar { width: 4px; height: 4px; }
         .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
@@ -859,105 +908,154 @@ const FusionMonitor = () => {
         .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #4b5563; }
       `}</style>
 
-      {/* ================= MAIN ================= */}
-      <div className="h-full overflow-y-auto custom-scrollbar pr-14 pb-24 space-y-2">
-        {/* top bar */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-bold text-white">💎 Fusion Bot</span>
-          <span className="flex items-center gap-1.5 text-[10px] font-mono bg-gray-900/80 border border-gray-800 rounded-full px-2 py-0.5 text-gray-300">
-            <span className={`w-1.5 h-1.5 rounded-full ${statusColor}`} />
-            {statusLabel}
-          </span>
-          <span
-            className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-              state.mode === 'WAGER' ? 'border-cyan-500/40 text-cyan-300' : 'border-amber-500/40 text-amber-300'
-            }`}
-          >
-            {state.mode}
-          </span>
-          <span className="text-[10px] font-mono text-gray-500 truncate">
-            Mode {cfg.mainMode} · {cfg.enableVault ? 'vault' : 'compound'} · HE {cfg.houseEdge}%
-          </span>
-          <div className="flex-1" />
+      {/* ================= COMPACT CONTROL TOOLBAR ================= */}
+      <div className="bg-surface/95 border border-border rounded-xl px-2.5 py-2 shrink-0 space-y-1.5">
+        {/* Row 1: Mode Switch, Status, Round & Metrics Drawer Trigger */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center bg-background border border-border rounded-lg p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => switchMode('sim')}
+                className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-colors ${
+                  mode === 'sim'
+                    ? 'bg-accent text-white'
+                    : 'text-muted hover:text-text'
+                }`}
+              >
+                SIM
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('live')}
+                className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-colors ${
+                  mode === 'live'
+                    ? 'bg-red-500 text-white'
+                    : 'text-muted hover:text-text'
+                }`}
+              >
+                LIVE
+              </button>
+            </div>
 
-          {/* SIM / LIVE */}
-          <div className="flex items-center gap-0.5 bg-gray-900 border border-gray-800 rounded-full p-0.5">
-            <button
-              onClick={() => switchMode('sim')}
-              className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${
-                mode === 'sim' ? 'bg-white text-gray-900' : 'text-gray-500 hover:text-gray-300'
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono bg-background border border-border rounded-md px-2 py-0.5 text-text">
+              <span className={`w-1.5 h-1.5 rounded-full ${statusColor}`} />
+              {statusLabel}
+            </span>
+
+            <span
+              className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md border ${
+                state.mode === 'WAGER'
+                  ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
               }`}
             >
-              SIM
+              {state.mode}
+            </span>
+
+            <span className="hidden md:inline text-[10px] font-mono text-muted">
+              Mode {cfg.mainMode} · {cfg.enableVault ? 'vault' : 'compound'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[11px] font-mono text-muted bg-background border border-border px-2 py-0.5 rounded-md">
+              <span className={state.round >= cfg.maxRounds * 0.9 ? 'text-amber-400' : 'text-text'}>
+                {state.round}
+              </span>
+              /{cfg.maxRounds}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setPanelOpen(!panelOpen)}
+              aria-label="Configure visible metrics"
+              className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors flex items-center gap-1 ${
+                panelOpen
+                  ? 'border-accent bg-accent/15 text-accent'
+                  : 'border-border bg-background text-muted hover:text-text'
+              }`}
+            >
+              <span>⚙</span>
+              <span className="hidden sm:inline">Metrics</span>
+              <span className="font-mono text-[10px] text-emerald-400">{activeCount}</span>
             </button>
+          </div>
+        </div>
+
+        {/* Row 2: Compact Action Controls + Speed */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
-              onClick={() => switchMode('live')}
-              className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${
-                mode === 'live' ? 'bg-red-500 text-white' : 'text-gray-500 hover:text-gray-300'
+              type="button"
+              onClick={() => {
+                if (mode === 'live') {
+                  void runLive()
+                } else {
+                  void startSim()
+                }
+              }}
+              disabled={runningLive || status === 'replaying' || (mode === 'live' && !apiReady)}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap ${
+                mode === 'live'
+                  ? 'bg-red-500 text-white hover:bg-red-400'
+                  : 'bg-emerald-500 text-gray-950 hover:bg-emerald-400'
               }`}
             >
-              LIVE
+              {mode === 'live'
+                ? runningLive
+                  ? '⏳ Placing…'
+                  : '🚀 Run Live'
+                : status === 'stopped'
+                  ? '▶ Start'
+                  : '↻ Restart'}
+            </button>
+
+            <button
+              type="button"
+              onClick={status === 'running' ? pause : resume}
+              disabled={mode !== 'sim' || status === 'stopped' || status === 'finished'}
+              className="px-2.5 py-1 rounded-lg text-xs font-medium border border-border bg-background text-text hover:border-accent/50 disabled:opacity-35 transition-colors whitespace-nowrap"
+              title={status === 'running' ? 'Pause' : 'Resume'}
+            >
+              {status === 'running' ? '⏸ Pause' : '▶ Resume'}
+            </button>
+
+            <button
+              type="button"
+              onClick={stop}
+              disabled={status === 'stopped' || status === 'finished'}
+              className="px-2.5 py-1 rounded-lg text-xs font-medium border border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-35 transition-colors whitespace-nowrap"
+              title="Stop"
+            >
+              ⏹ Stop
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleStopOnHit}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                stopOnHit
+                  ? 'border-amber-400 bg-amber-400/20 text-amber-300'
+                  : 'border-border bg-background text-muted hover:text-text'
+              }`}
+              title="หยุดทันทีเมื่อชนะครั้งแรก"
+            >
+              🎯 {stopOnHit ? 'Stop ON' : 'Stop Win'}
             </button>
           </div>
 
-          <button
-            onClick={status === 'running' ? pause : resume}
-            disabled={mode !== 'sim' || status === 'stopped' || status === 'finished'}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors disabled:opacity-35 ${
-              status === 'running'
-                ? 'border-red-500/50 bg-red-500/15 text-red-300 hover:bg-red-500/25'
-                : 'border-gray-800 bg-gray-900 text-gray-300 hover:bg-gray-800'
-            }`}
-          >
-            {status === 'running' ? '⏸ Pause' : '▶ Resume'}
-          </button>
-
-          <button
-            onClick={() => (mode === 'live' ? void runLive() : startSim())}
-            disabled={runningLive || status === 'replaying' || (mode === 'live' && !apiReady)}
-            className={`px-3 py-1 rounded-full text-[11px] font-bold transition-colors disabled:opacity-40 ${
-              mode === 'live'
-                ? 'bg-red-500 text-white hover:bg-red-400'
-                : 'bg-white text-gray-900 hover:bg-gray-100'
-            }`}
-          >
-            🚀{' '}
-            {mode === 'live'
-              ? runningLive
-                ? 'Placing…'
-                : 'Run Live'
-              : status === 'stopped'
-                ? 'Run'
-                : 'Restart'}
-          </button>
-
-          <button
-            onClick={stop}
-            disabled={status === 'stopped' || status === 'finished'}
-            className="px-2.5 py-1 rounded-full text-[11px] font-medium border border-gray-800 bg-gray-900 text-gray-300 hover:bg-gray-800 disabled:opacity-35 transition-colors"
-          >
-            ⏹ Stop
-          </button>
-
-          <button
-            onClick={toggleStopOnHit}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
-              stopOnHit
-                ? 'border-amber-400/60 bg-amber-400/20 text-amber-300'
-                : 'border-gray-800 bg-gray-900 text-gray-300 hover:bg-gray-800'
-            }`}
-            title="หยุดทันทีเมื่อชนะครั้งแรก"
-          >
-            🎯 {stopOnHit ? 'Armed' : 'Stop on Hit'}
-          </button>
-
-          <div className="flex items-center gap-0.5 bg-gray-900 border border-gray-800 rounded-full px-1 py-0.5">
+          <div className="flex items-center gap-0.5 bg-background border border-border rounded-lg p-0.5 shrink-0">
+            <span className="text-[10px] text-muted px-1.5 hidden sm:inline">Speed</span>
             {[1, 2, 5, 10].map((s) => (
               <button
                 key={s}
+                type="button"
                 onClick={() => setSpeed(s)}
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold transition-colors ${
-                  speed === s ? 'bg-white text-gray-900' : 'text-gray-500 hover:text-gray-300'
+                className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-bold transition-colors ${
+                  speed === s
+                    ? 'bg-accent text-white'
+                    : 'text-muted hover:text-text'
                 }`}
               >
                 {s}x
@@ -966,101 +1064,108 @@ const FusionMonitor = () => {
           </div>
         </div>
 
-        {/* progress (sim only) */}
+        {/* Thin Progress Bar */}
         {mode === 'sim' && (
-          <div className="h-1 rounded-full bg-gray-900 overflow-hidden">
+          <div className="h-1 rounded-full bg-background overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-violet-400 to-green-400 transition-[width] duration-200"
+              className="h-full rounded-full bg-gradient-to-r from-accent via-accent2 to-emerald-400 transition-all duration-200"
               style={{ width: `${progress}%` }}
             />
           </div>
         )}
+      </div>
 
-        {/* live API bar */}
+      {/* ================= SCROLLABLE WORKSPACE ================= */}
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-2 pr-0.5">
+        {/* LIVE API BAR */}
         {mode === 'live' && (
-          <div className="bg-gray-900/50 border border-gray-800 rounded-xl p-2.5 flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-bold text-red-400">🔴 LIVE API</span>
+          <div className="bg-surface border border-border rounded-xl p-2.5 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold text-red-400">🔴 LIVE</span>
             <span
-              className={`text-[10px] font-mono ${apiReady ? 'text-green-400' : 'text-amber-300'}`}
+              className={`text-[11px] font-mono ${apiReady ? 'text-emerald-400' : 'text-amber-300'}`}
               title={apiReady ? '/api/health OK' : '/api/health ไม่ตอบ'}
             >
-              {apiReady ? '● backend OK' : '● ไม่พบ backend'}
+              {apiReady ? '● API OK' : '● Offline'}
             </span>
             {!apiReady && (
-              <span className="text-[10px] text-amber-300 basis-full">
-                ไม่พบ backend (/api/health) — LIVE ต้องต่อ FastAPI จึงปิดปุ่มไว้
-                โหมดจำลอง (SIM) ใช้ได้เต็มที่
+              <span className="text-[11px] text-amber-300 basis-full">
+                ไม่พบ backend (/api/health) — LIVE ต้องต่อ FastAPI จึงปิดปุ่มไว้ (SIM ใช้ได้ปกติ)
               </span>
             )}
             <input
+              id="live-stake-api-key"
+              name="stakeApiKey"
               type="password"
               placeholder="Stake API key (memory only)"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              className="flex-1 min-w-[170px] bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-white focus:border-gray-600 focus:outline-none"
+              className="flex-1 min-w-[160px] bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-text focus:border-accent focus:outline-none"
             />
             <button
+              type="button"
               onClick={checkLive}
               disabled={checking || !apiKey.trim() || !apiReady}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] bg-gray-800 text-white hover:bg-gray-700 disabled:opacity-40 transition-colors"
+              className="px-2.5 py-1.5 rounded-lg text-xs bg-card border border-border text-text hover:border-accent disabled:opacity-40 transition-colors"
             >
               {checking ? 'Checking…' : '🔌 Check'}
             </button>
             <select
+              aria-label="Live rounds limit"
               value={liveRounds}
               onChange={(e) => setLiveRounds(Number(e.target.value))}
-              className="bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-white focus:border-gray-600 focus:outline-none"
+              className="bg-background border border-border rounded-lg px-2 py-1.5 text-xs text-text focus:border-accent focus:outline-none"
             >
               {[5, 10, 25, 50, 100, 500, ...(config.maxRounds > 0 && ![5, 10, 25, 50, 100, 500].includes(config.maxRounds) ? [config.maxRounds] : [])].map((n) => (
                 <option key={n} value={n}>
-                  {n} rounds{n === config.maxRounds ? ' (config)' : ''}
+                  {n} rounds{n === config.maxRounds ? ' (cfg)' : ''}
                 </option>
               ))}
             </select>
             {liveStatus &&
               (liveStatus.connected ? (
-                <span className="text-[10px] font-mono text-green-400">
+                <span className="text-[11px] font-mono text-emerald-400">
                   ✅ {fmtMoney(liveStatus.balance ?? 0)} {currency}
                   {liveStatus.latency != null ? ` · ${liveStatus.latency}ms` : ''}
                 </span>
               ) : (
-                <span className="text-[10px] text-red-400 break-words">❌ {liveStatus.error}</span>
+                <span className="text-[11px] text-red-400 break-words">❌ {liveStatus.error}</span>
               ))}
-            {liveError && <span className="text-[10px] text-red-400 basis-full">❌ {liveError}</span>}
+            {liveError && <span className="text-[11px] text-red-400 basis-full">❌ {liveError}</span>}
           </div>
         )}
 
-        {/* hero balance */}
-        <div className="bg-gray-900/50 border border-gray-800 rounded-2xl p-4">
-          <div className="flex items-end justify-between gap-4 flex-wrap">
+        {/* HERO BALANCE & EQUITY */}
+        <div className="bg-surface border border-border rounded-xl px-4 py-3">
+          <div className="flex items-end justify-between gap-3 flex-wrap">
             <div className="min-w-0">
-              <div className="text-[10px] uppercase tracking-[0.2em] text-gray-500">
+              <div className="text-[10px] uppercase tracking-widest text-muted">
                 Balance · {currency}
               </div>
               <div
                 className={`font-mono font-black leading-none mt-1 ${balanceTone}`}
-                style={{ fontSize: 'clamp(2.2rem, 7vw, 4rem)' }}
+                style={{ fontSize: 'clamp(1.75rem, 5vw, 2.75rem)' }}
               >
                 {fmtMoney(state.balance)}
               </div>
-              <div className="mt-2 flex items-center gap-2 text-[11px] font-mono">
-                <span className={pnl >= 0 ? 'text-green-400' : 'text-red-400'}>
+              <div className="mt-1.5 flex items-center gap-2 text-xs font-mono">
+                <span className={pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
                   {pnl >= 0 ? '▲' : '▼'} {pnl >= 0 ? '+' : '-'}
                   {fmtMoney(Math.abs(pnl))}
                 </span>
-                <span className="text-gray-700">|</span>
-                <span className={pnl >= 0 ? 'text-green-400/70' : 'text-red-400/70'}>
+                <span className="text-border">|</span>
+                <span className={pnl >= 0 ? 'text-emerald-400/80' : 'text-red-400/80'}>
                   {pnlPct >= 0 ? '+' : ''}
                   {pnlPct.toFixed(2)}%
                 </span>
               </div>
             </div>
+
             <div className="text-right shrink-0">
-              <div className="text-[10px] uppercase tracking-wider text-gray-500">Equity</div>
-              <div className="font-mono text-lg text-gray-200">{fmtMoney(equityTotal)}</div>
-              <div className="text-[10px] text-gray-600">balance + vault</div>
+              <div className="text-[10px] uppercase tracking-wider text-muted">Equity</div>
+              <div className="font-mono text-base font-bold text-text">{fmtMoney(equityTotal)}</div>
+              <div className="text-[10px] text-muted">balance + vault</div>
               {state.reason && (
-                <div className="mt-1.5 inline-block text-[10px] text-gray-400 bg-gray-950/60 border border-gray-800 rounded-full px-2 py-0.5">
+                <div className="mt-1 inline-block text-[10px] text-text bg-background border border-border rounded-full px-2 py-0.5">
                   {state.reason}
                 </div>
               )}
@@ -1068,34 +1173,36 @@ const FusionMonitor = () => {
           </div>
         </div>
 
-        {/* metrics */}
+        {/* METRICS STRIP */}
         {visibleMetrics.length === 0 ? (
-          <div className="text-center py-6 text-gray-600 text-xs">
-            ยังไม่ได้เลือกค่าที่จะแสดง — กดปุ่ม ⋮ ด้านขวา
+          <div className="text-center py-4 text-muted text-xs bg-surface border border-border rounded-xl">
+            ยังไม่ได้เลือกค่าที่จะแสดง — กดปุ่ม ⚙ Metrics ด้านบน
           </div>
         ) : (
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             {visibleMetrics.map((m) => {
               const d = allMetrics[m.id]
               return (
                 <div
                   key={m.id}
-                  className="group min-w-0 bg-gray-900/50 rounded-md px-1.5 py-1 border border-gray-800 hover:border-gray-700 transition-colors"
+                  className="group min-w-0 bg-surface rounded-lg px-2.5 py-2 border border-border hover:border-accent/40 transition-colors"
                 >
-                  <div className="flex items-center justify-between gap-0.5">
-                    <span className="text-[8px] uppercase tracking-wide text-gray-500 truncate">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[9px] uppercase tracking-wider text-muted truncate">
                       {m.label}
                     </span>
                     <button
+                      type="button"
                       onClick={() => toggleMetric(m.id)}
-                      className="shrink-0 opacity-0 group-hover:opacity-100 text-[9px] leading-none text-gray-600 hover:text-gray-300 transition-opacity"
+                      aria-label={`Hide ${m.label}`}
+                      className="shrink-0 opacity-0 group-hover:opacity-100 text-[10px] leading-none text-muted hover:text-text transition-opacity px-1"
                       title="ซ่อน"
                     >
                       ×
                     </button>
                   </div>
                   <div
-                    className={`font-mono text-[11px] font-bold leading-tight truncate ${d.t}`}
+                    className={`font-mono text-xs font-bold leading-tight truncate mt-0.5 ${d.t}`}
                     title={d.v}
                   >
                     {d.v}
@@ -1106,26 +1213,26 @@ const FusionMonitor = () => {
           </div>
         )}
 
-        {/* wager bar (mode 1) */}
+        {/* WAGER BAR (MODE 1) */}
         {cfg.mainMode === 1 && (
-          <div className="flex items-center gap-2">
-            <span className="text-[9px] uppercase tracking-wider text-gray-500 w-14 shrink-0">Wager</span>
-            <div className="flex-1 h-1.5 rounded-full bg-gray-900 overflow-hidden">
-              <div className="h-full bg-cyan-500/70" style={{ width: `${wagerProgress}%` }} />
+          <div className="flex items-center gap-2 px-1">
+            <span className="text-[9px] uppercase tracking-wider text-muted w-12 shrink-0">Wager</span>
+            <div className="flex-1 h-1.5 rounded-full bg-surface overflow-hidden">
+              <div className="h-full bg-cyan-400/80" style={{ width: `${wagerProgress}%` }} />
             </div>
-            <span className="text-[9px] font-mono text-gray-500 shrink-0">{wagerProgress.toFixed(0)}%</span>
+            <span className="text-[10px] font-mono text-muted shrink-0">{wagerProgress.toFixed(0)}%</span>
           </div>
         )}
 
-        {/* chart + rolls */}
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-2">
-          {/* equity chart — fullscreen-able */}
+        {/* CHART + LIVE ROLLS */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
+          {/* Equity Chart */}
           <div
             ref={chartRef}
             className={`flex flex-col overflow-hidden ${
               expanded
-                ? 'fixed inset-0 z-[60] bg-gray-950 p-4'
-                : 'lg:col-span-3 bg-gray-900/50 border border-gray-800 rounded-2xl p-3 min-h-[240px]'
+                ? 'fixed inset-0 z-[60] bg-background p-4'
+                : 'lg:col-span-8 bg-surface border border-border rounded-xl p-3 min-h-[220px]'
             }`}
           >
             <div className="flex items-center justify-between gap-2 mb-2 shrink-0 flex-wrap">
@@ -1134,12 +1241,12 @@ const FusionMonitor = () => {
                   <>
                     <span
                       className={`font-mono font-black leading-none ${balanceTone}`}
-                      style={{ fontSize: 'clamp(1.5rem, 5vw, 2.6rem)' }}
+                      style={{ fontSize: 'clamp(1.5rem, 5vw, 2.4rem)' }}
                     >
                       {fmtMoney(state.balance)}
                     </span>
-                    <span className="text-[10px] uppercase tracking-wider text-gray-500">{currency}</span>
-                    <span className={`text-xs font-mono ${pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    <span className="text-[10px] uppercase tracking-wider text-muted">{currency}</span>
+                    <span className={`text-xs font-mono ${pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
                       {pnl >= 0 ? '+' : '-'}
                       {fmtMoney(Math.abs(pnl))} ({pnlPct >= 0 ? '+' : ''}
                       {pnlPct.toFixed(2)}%)
@@ -1147,10 +1254,10 @@ const FusionMonitor = () => {
                   </>
                 ) : (
                   <>
-                    <span className="text-[10px] uppercase tracking-wider text-gray-500 truncate">
-                      Equity (balance + vault)
+                    <span className="text-[10px] uppercase tracking-wider text-muted truncate">
+                      Equity Curve
                     </span>
-                    <span className="text-[10px] font-mono text-gray-600 shrink-0">
+                    <span className="text-[10px] font-mono text-muted shrink-0">
                       {fmtMoney(minEq)} — {fmtMoney(maxEq)}
                     </span>
                   </>
@@ -1160,36 +1267,41 @@ const FusionMonitor = () => {
                 {expanded && (
                   <>
                     <button
+                      type="button"
                       onClick={status === 'running' ? pause : resume}
                       disabled={mode !== 'sim' || status === 'stopped' || status === 'finished'}
-                      className="px-2 py-1 rounded-lg text-[11px] bg-gray-900 border border-gray-800 text-gray-300 hover:bg-gray-800 disabled:opacity-35 transition-colors"
+                      className="px-2 py-1 rounded-md text-[11px] bg-card border border-border text-text hover:border-accent disabled:opacity-35"
                     >
                       {status === 'running' ? '⏸' : '▶'}
                     </button>
                     <button
-                      onClick={() => (mode === 'live' ? void runLive() : startSim())}
+                      type="button"
+                      onClick={() => {
+                        if (mode === 'live') void runLive()
+                        else void startSim()
+                      }}
                       disabled={runningLive || status === 'replaying' || (mode === 'live' && !apiReady)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-40 ${
-                        mode === 'live'
-                          ? 'bg-red-500 text-white hover:bg-red-400'
-                          : 'bg-white text-gray-900 hover:bg-gray-100'
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold disabled:opacity-40 ${
+                        mode === 'live' ? 'bg-red-500 text-white' : 'bg-emerald-500 text-gray-950'
                       }`}
                     >
-                      🚀 {mode === 'live' ? (runningLive ? '…' : 'Live') : status === 'stopped' ? 'Run' : 'Restart'}
+                      {mode === 'live' ? (runningLive ? '…' : '🚀 Live') : status === 'stopped' ? '▶ Start' : '↻ Restart'}
                     </button>
                     <button
+                      type="button"
                       onClick={stop}
                       disabled={status === 'stopped' || status === 'finished'}
-                      className="px-2 py-1 rounded-lg text-[11px] bg-gray-900 border border-gray-800 text-gray-300 hover:bg-gray-800 disabled:opacity-35 transition-colors"
+                      className="px-2 py-1 rounded-md text-[11px] bg-card border border-border text-text disabled:opacity-35"
                     >
                       ⏹
                     </button>
                     <button
+                      type="button"
                       onClick={toggleStopOnHit}
-                      className={`px-2 py-1 rounded-lg text-[11px] border transition-colors ${
+                      className={`px-2 py-1 rounded-md text-[11px] border ${
                         stopOnHit
                           ? 'border-amber-400/60 bg-amber-400/20 text-amber-300'
-                          : 'border-gray-800 bg-gray-900 text-gray-300 hover:bg-gray-800'
+                          : 'border-border bg-card text-muted'
                       }`}
                       title="Stop on Hit"
                     >
@@ -1197,10 +1309,12 @@ const FusionMonitor = () => {
                     </button>
                   </>
                 )}
-                <span className="text-[10px] font-mono text-gray-500">{state.round} rounds</span>
+                <span className="text-[10px] font-mono text-muted">{state.round} rounds</span>
                 <button
+                  type="button"
                   onClick={toggleFullscreen}
-                  className="px-2 py-1 rounded-lg text-[11px] bg-gray-900 border border-gray-800 text-gray-400 hover:text-white hover:bg-gray-800 transition-colors"
+                  aria-label={expanded ? 'Exit fullscreen' : 'Fullscreen chart'}
+                  className="px-2 py-0.5 rounded-md text-[11px] bg-background border border-border text-muted hover:text-text transition-colors"
                   title={expanded ? 'Exit fullscreen (Esc)' : 'Fullscreen'}
                 >
                   {expanded ? '🗗' : '⛶'}
@@ -1208,7 +1322,7 @@ const FusionMonitor = () => {
               </div>
             </div>
 
-            <div className="relative flex-1 min-h-[150px] bg-gray-950/60 border border-gray-800 rounded-xl overflow-hidden">
+            <div className="relative flex-1 min-h-[160px] bg-background/70 border border-border rounded-lg overflow-hidden">
               <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
                 {[0, 20, 40, 60, 80, 100].map((y) => (
                   <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="rgba(148,163,184,0.12)" strokeWidth="0.25" />
@@ -1248,28 +1362,28 @@ const FusionMonitor = () => {
                     style={{ top: `${nowY}%` }}
                   >
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-gray-950/90 border ${
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-background/90 border ${
                         pnl >= 0
-                          ? 'border-green-500/50 text-green-400'
+                          ? 'border-emerald-500/50 text-emerald-400'
                           : 'border-red-500/50 text-red-400'
                       }`}
                     >
                       {fmtMoney(equityTotal)}
                     </span>
                   </div>
-                  <div className="absolute left-1.5 top-1.5 pointer-events-none text-[9px] font-mono text-gray-500 bg-gray-950/70 px-1 rounded">
+                  <div className="absolute left-1.5 top-1.5 pointer-events-none text-[9px] font-mono text-muted bg-background/75 px-1 rounded">
                     {fmtMoney(maxEq)}
                   </div>
-                  <div className="absolute left-1.5 bottom-1.5 pointer-events-none text-[9px] font-mono text-gray-500 bg-gray-950/70 px-1 rounded">
+                  <div className="absolute left-1.5 bottom-1.5 pointer-events-none text-[9px] font-mono text-muted bg-background/75 px-1 rounded">
                     {fmtMoney(minEq)}
                   </div>
                 </>
               )}
               {equity.length <= 1 && (
-                <div className="absolute inset-0 grid place-items-center text-[11px] text-gray-600 px-4 text-center">
+                <div className="absolute inset-0 grid place-items-center text-xs text-muted px-4 text-center">
                   {mode === 'live'
                     ? 'กรอก API key แล้วกด 🚀 Run Live เพื่อเดิมพันจริง'
-                    : 'กด 🚀 Run เพื่อเริ่ม fusion bot'}
+                    : 'กด ▶ Start เพื่อเริ่มจำลอง Fusion Bot'}
                 </div>
               )}
             </div>
@@ -1277,42 +1391,31 @@ const FusionMonitor = () => {
             {expanded && (
               <>
                 <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 mt-2 shrink-0">
-                  {visibleMetrics.length === 0 ? (
-                    <div className="col-span-full text-[10px] text-gray-600">
-                      ยังไม่ได้เลือกค่าที่จะแสดง — กดปุ่ม ⋮ ด้านขวา
-                    </div>
-                  ) : (
-                    visibleMetrics.map((m) => {
-                      const d = allMetrics[m.id]
-                      return (
-                        <div
-                          key={m.id}
-                          className="min-w-0 bg-gray-900/60 border border-gray-800 rounded-md px-2 py-1.5"
-                        >
-                          <div className="text-[8px] uppercase tracking-wider text-gray-500 truncate">
-                            {m.label}
-                          </div>
-                          <div className={`font-mono text-xs leading-tight truncate ${d.t}`}>{d.v}</div>
-                        </div>
-                      )
-                    })
-                  )}
+                  {visibleMetrics.map((m) => {
+                    const d = allMetrics[m.id]
+                    return (
+                      <div key={m.id} className="min-w-0 bg-surface border border-border rounded-md px-2 py-1.5">
+                        <div className="text-[8px] uppercase tracking-wider text-muted truncate">{m.label}</div>
+                        <div className={`font-mono text-xs leading-tight truncate ${d.t}`}>{d.v}</div>
+                      </div>
+                    )
+                  })}
                 </div>
                 <div className="mt-2 shrink-0">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[9px] uppercase tracking-wider text-gray-500">Recent rolls</span>
-                    <span className="text-[9px] text-gray-600">คลิกที่ roll เพื่อดู bet info</span>
+                    <span className="text-[9px] uppercase tracking-wider text-muted">Recent rolls</span>
+                    <span className="text-[9px] text-muted">คลิกที่ roll เพื่อดู bet info</span>
                   </div>
                   <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
-                    {state.rolls.length === 0 && <span className="text-[10px] text-gray-600">—</span>}
+                    {state.rolls.length === 0 && <span className="text-[10px] text-muted">—</span>}
                     {state.rolls.slice(0, 40).map((r) => (
                       <button
                         key={r.id}
+                        type="button"
                         onClick={() => setDetailRoll(r)}
-                        title={`#${r.round} · ${r.win ? 'WIN' : 'LOSS'} · ${r.pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(r.pnl))}`}
-                        className={`shrink-0 px-1.5 py-0.5 rounded border font-mono text-[10px] transition-transform hover:scale-110 ${
+                        className={`shrink-0 px-1.5 py-0.5 rounded border font-mono text-[10px] ${
                           r.win
-                            ? 'border-green-500/30 bg-green-500/10 text-green-400'
+                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
                             : 'border-red-500/30 bg-red-500/10 text-red-400'
                         }`}
                       >
@@ -1325,35 +1428,35 @@ const FusionMonitor = () => {
             )}
           </div>
 
-          {/* live rolls */}
-          <div className="lg:col-span-1 bg-gray-900/50 border border-gray-800 rounded-2xl p-3 flex flex-col min-h-[240px]">
-            <div className="flex items-center justify-between mb-1 shrink-0">
-              <span className="text-[10px] uppercase tracking-wider text-gray-500">Live Roll</span>
-              <span className="text-[10px] font-mono text-gray-600">last 60</span>
+          {/* Live Rolls Feed */}
+          <div className="lg:col-span-4 bg-surface border border-border rounded-xl p-3 flex flex-col min-h-[220px] max-h-[340px] lg:max-h-none">
+            <div className="flex items-center justify-between mb-1.5 shrink-0">
+              <span className="text-[10px] uppercase tracking-wider text-muted">Live Roll</span>
+              <span className="text-[10px] font-mono text-muted">last 60</span>
             </div>
 
             <div
               onClick={last ? () => setDetailRoll(last) : undefined}
               title={last ? 'คลิกเพื่อดู bet information' : undefined}
               className={`rounded-lg border px-2 py-2 mb-2 text-center shrink-0 ${
-                last ? 'cursor-pointer transition-colors hover:border-gray-600' : ''
+                last ? 'cursor-pointer transition-colors hover:border-accent/50' : ''
               } ${
                 last
                   ? last.win
-                    ? 'border-green-500/40 bg-green-500/10'
+                    ? 'border-emerald-500/40 bg-emerald-500/10'
                     : 'border-red-500/40 bg-red-500/10'
-                  : 'border-gray-800 bg-gray-950/60'
+                  : 'border-border bg-background/60'
               }`}
             >
               <div
                 className={`font-mono font-black leading-none ${
-                  last ? (last.win ? 'text-green-400' : 'text-red-400') : 'text-gray-600'
+                  last ? (last.win ? 'text-emerald-400' : 'text-red-400') : 'text-muted'
                 }`}
-                style={{ fontSize: 'clamp(1.5rem, 3.6vw, 2.4rem)' }}
+                style={{ fontSize: 'clamp(1.4rem, 3vw, 2rem)' }}
               >
                 {last ? last.roll.toFixed(2) : '--.--'}
               </div>
-              <div className="text-[10px] font-mono text-gray-500 mt-1">
+              <div className="text-[10px] font-mono text-muted mt-1">
                 {last ? (
                   <>
                     #{last.round} · {last.mode} · {last.win ? 'WIN' : 'LOSS'}
@@ -1365,36 +1468,37 @@ const FusionMonitor = () => {
               <div className="text-[10px] font-mono mt-0.5">
                 {last ? (
                   <>
-                    <span className="text-gray-500">
+                    <span className="text-muted">
                       ch {last.chance.toFixed(2)}% · pay {last.payout.toFixed(2)}x ·{' '}
                     </span>
-                    <span className={last.pnl >= 0 ? 'text-green-400' : 'text-red-400'}>
+                    <span className={last.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
                       {last.pnl >= 0 ? '+' : '-'}
                       {fmtMoney(Math.abs(last.pnl))}
                     </span>
                   </>
                 ) : (
-                  <span className="text-gray-600">—</span>
+                  <span className="text-muted">—</span>
                 )}
               </div>
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 pr-0.5">
               {state.rolls.length === 0 && (
-                <div className="text-[10px] text-gray-600 text-center py-3">ยังไม่มี roll</div>
+                <div className="text-[11px] text-muted text-center py-4">ยังไม่มี roll</div>
               )}
               {state.rolls.map((r) => (
                 <button
                   key={r.id}
+                  type="button"
                   onClick={() => setDetailRoll(r)}
                   title={`#${r.round} · ${r.win ? 'WIN' : 'LOSS'} · คลิกดู bet info`}
-                  className={`w-full flex items-center justify-between gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors hover:border-gray-600 ${
-                    r.win ? 'border-green-500/25 bg-green-500/5' : 'border-red-500/25 bg-red-500/5'
+                  className={`w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md border text-[11px] font-mono transition-colors hover:border-accent/40 ${
+                    r.win ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-red-500/25 bg-red-500/5'
                   }`}
                 >
-                  <span className="text-gray-600 w-8 shrink-0">#{r.round}</span>
-                  <span className={r.win ? 'text-green-400' : 'text-red-400'}>{r.roll.toFixed(2)}</span>
-                  <span className={`${r.pnl >= 0 ? 'text-green-400' : 'text-red-400'} text-right flex-1`}>
+                  <span className="text-muted w-9 text-left shrink-0">#{r.round}</span>
+                  <span className={r.win ? 'text-emerald-400' : 'text-red-400'}>{r.roll.toFixed(2)}</span>
+                  <span className={`${r.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'} text-right flex-1`}>
                     {r.pnl >= 0 ? '+' : '-'}
                     {fmtMoney(Math.abs(r.pnl))}
                   </span>
@@ -1405,107 +1509,86 @@ const FusionMonitor = () => {
         </div>
       </div>
 
-      {/* ================= FLOATING CONTROLS ================= */}
-      <div className="fixed top-20 right-4 z-20 flex flex-col gap-2">
-        <button
-          onClick={() => setPanelOpen(!panelOpen)}
-          className={`p-3 rounded-full transition-all relative ${
-            panelOpen
-              ? 'bg-white text-gray-900 rotate-45'
-              : 'bg-gray-900 text-gray-400 hover:text-white border border-gray-800'
-          }`}
-          title="เลือกค่าที่จะแสดง"
-        >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-          {!panelOpen && activeCount > 0 && (
-            <span className="absolute -top-1 -right-1 w-5 h-5 bg-green-500 text-gray-900 text-[10px] font-bold rounded-full flex items-center justify-center">
-              {activeCount}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* ================= SLIDE PANEL ================= */}
-      <div
-        className={`fixed inset-y-0 right-0 w-64 bg-gray-950 border-l border-gray-800 transform transition-transform duration-300 ease-out z-50 ${
-          panelOpen ? 'translate-x-0' : 'translate-x-full'
-        }`}
-      >
-        <div className="flex flex-col h-full p-4">
-          <div className="flex items-center justify-between mb-4 shrink-0">
-            <span className="text-xs font-medium text-gray-400">Display</span>
-            <button onClick={() => setPanelOpen(false)} className="text-gray-500 hover:text-white p-1">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-
-          <div className="text-[10px] text-gray-500 mb-1 shrink-0">Presets</div>
-          <div className="grid grid-cols-2 gap-1.5 mb-3 shrink-0">
-            {METRIC_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                onClick={() => applyPreset(p.metrics)}
-                className="bg-gray-900 hover:bg-gray-800 border border-gray-800 rounded-lg px-2 py-2 text-[11px] text-gray-300 flex items-center gap-1.5 transition-colors"
-              >
-                <span>{p.icon}</span>
-                {p.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="text-[10px] text-gray-500 mb-2 shrink-0">
-            {activeCount}/{MAX_METRICS} แสดงอยู่ · สูงสุด {MAX_METRICS} ค่า
-          </div>
-
-          <div className="flex-1 overflow-y-auto custom-scrollbar space-y-1 pr-1">
-            {METRIC_DEFS.map((m) => {
-              const on = visibility[m.id]
-              const atCap = !on && activeCount >= MAX_METRICS
-              return (
-                <button
-                  key={m.id}
-                  onClick={() => toggleMetric(m.id)}
-                  disabled={atCap}
-                  title={atCap ? `เลือกได้สูงสุด ${MAX_METRICS} ค่า` : undefined}
-                  className={`w-full text-left px-3 py-2 rounded-lg text-xs transition-all flex items-center justify-between ${
-                    atCap
-                      ? 'text-gray-700 opacity-40 cursor-not-allowed'
-                      : on
-                        ? 'bg-white/10 text-white'
-                        : 'text-gray-500 hover:text-gray-300'
-                  }`}
-                >
-                  <span className={`flex items-center gap-2 ${on ? 'font-medium' : ''}`}>
-                    <span>{m.icon}</span>
-                    {m.label}
-                  </span>
-                  <span className={`w-2 h-2 rounded-full ${on ? 'bg-green-400' : 'bg-gray-700'}`} />
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-gray-800 shrink-0">
-            <button
-              onClick={resetMetrics}
-              className="w-full py-1.5 text-[10px] text-gray-500 hover:text-gray-300"
-            >
-              Reset to default
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Backdrop */}
+      {/* ================= METRICS SLIDE PANEL ================= */}
       {panelOpen && (
-        <div
-          className="fixed inset-0 bg-black/40 backdrop-blur-sm z-40"
-          onClick={() => setPanelOpen(false)}
-        />
+        <>
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40"
+            onClick={() => setPanelOpen(false)}
+          />
+          <div className="fixed inset-y-0 right-0 w-64 bg-surface border-l border-border z-50 flex flex-col p-4 shadow-2xl">
+            <div className="flex items-center justify-between mb-3 shrink-0">
+              <span className="text-xs font-bold text-text">Display Metrics</span>
+              <button
+                type="button"
+                onClick={() => setPanelOpen(false)}
+                aria-label="Close display panel"
+                className="text-muted hover:text-text p-1"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="text-[10px] text-muted mb-1 shrink-0">Presets</div>
+            <div className="grid grid-cols-2 gap-1.5 mb-3 shrink-0">
+              {METRIC_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => applyPreset(p.metrics)}
+                  className="bg-background hover:bg-card border border-border rounded-lg px-2 py-1.5 text-[11px] text-text flex items-center gap-1.5 transition-colors"
+                >
+                  <span>{p.icon}</span>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="text-[10px] text-muted mb-2 shrink-0">
+              {activeCount}/{MAX_METRICS} แสดงอยู่ · สูงสุด {MAX_METRICS} ค่า
+            </div>
+
+            <div className="flex-1 overflow-y-auto custom-scrollbar space-y-1 pr-1">
+              {METRIC_DEFS.map((m) => {
+                const on = visibility[m.id]
+                const atCap = !on && activeCount >= MAX_METRICS
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => toggleMetric(m.id)}
+                    disabled={atCap}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors flex items-center justify-between ${
+                      atCap
+                        ? 'text-muted opacity-40 cursor-not-allowed'
+                        : on
+                          ? 'bg-accent/15 text-text'
+                          : 'text-muted hover:text-text'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span>{m.icon}</span>
+                      {m.label}
+                    </span>
+                    <span className={`w-2 h-2 rounded-full ${on ? 'bg-emerald-400' : 'bg-gray-700'}`} />
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="mt-3 pt-3 border-t border-border shrink-0">
+              <button
+                type="button"
+                onClick={resetMetrics}
+                className="w-full py-1.5 text-[11px] text-muted hover:text-text"
+              >
+                Reset to default
+              </button>
+            </div>
+          </div>
+        </>
       )}
 
       {/* Bet information (click a roll) */}

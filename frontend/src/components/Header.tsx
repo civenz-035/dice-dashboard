@@ -1,28 +1,64 @@
 import { useEffect, useState } from 'react'
+import type { TabType } from '../App'
+import TabNavigation from './TabNavigation'
 
-const Header = () => {
-  const [connection, setConnection] = useState<'connecting' | 'connected'>('connecting')
+interface HeaderProps {
+  activeTab: TabType
+  onTabChange: (tab: TabType) => void
+}
+
+const Header = ({ activeTab, onTabChange }: HeaderProps) => {
+  const [apiState, setApiState] = useState<'checking' | 'online' | 'offline'>('checking')
 
   useEffect(() => {
-    const timer = setTimeout(() => setConnection('connected'), 600)
-    return () => clearTimeout(timer)
+    let alive = true
+    const check = () => {
+      fetch('/api/health', { cache: 'no-store' })
+        .then((res) => {
+          if (alive) setApiState(res.ok ? 'online' : 'offline')
+        })
+        .catch(() => {
+          if (alive) setApiState('offline')
+        })
+    }
+    check()
+    const id = window.setInterval(check, 30000)
+    return () => {
+      alive = false
+      window.clearInterval(id)
+    }
   }, [])
 
+  const dotClass =
+    apiState === 'online'
+      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
+      : apiState === 'offline'
+        ? 'bg-amber-400'
+        : 'bg-gray-400 animate-pulse'
+
+  const label =
+    apiState === 'online' ? 'API Online' : apiState === 'offline' ? 'SIM Only' : 'Checking…'
+
   return (
-    <header className="flex items-center justify-between py-2 flex-shrink-0">
-      {/* Logo only */}
-      <div className="flex items-center gap-2">
-        <div className="w-9 h-9 rounded-lg bg-white text-gray-900 flex items-center justify-center text-lg font-bold">
-          🎲
+    <header className="flex items-center justify-between gap-3 py-2.5 border-b border-border shrink-0">
+      <div className="flex items-center gap-2.5 shrink-0">
+        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-accent to-accent2 text-white flex items-center justify-center text-base shadow-md shadow-accent/25">
+          💎
+        </div>
+        <div className="hidden md:block leading-tight">
+          <div className="text-sm font-bold text-text tracking-tight">Dice Lab</div>
+          <div className="text-[10px] text-muted">Fusion Engine</div>
         </div>
       </div>
 
-      {/* Status indicator */}
-      <div className="flex items-center gap-1.5">
-        <span className={`w-1.5 h-1.5 rounded-full ${connection === 'connected' ? 'bg-green-400' : 'bg-yellow-400'}`} />
-        <span className="text-[10px] text-gray-500">
-          {connection === 'connected' ? 'ready' : 'init'}
-        </span>
+      <TabNavigation activeTab={activeTab} onTabChange={onTabChange} />
+
+      <div
+        className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-border shrink-0"
+        title={apiState === 'online' ? '/api/health OK' : 'Backend unreachable — SIM mode available'}
+      >
+        <span className={`w-2 h-2 rounded-full ${dotClass}`} />
+        <span className="text-[11px] font-mono text-muted hidden sm:inline">{label}</span>
       </div>
     </header>
   )

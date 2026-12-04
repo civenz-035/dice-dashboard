@@ -33,6 +33,7 @@ done
 
 FILES=(
     dice-dashboard/backend/live_api.py
+    dice-dashboard/backend/bet_history.py
     dice-dashboard/backend/requirements.txt
     lib/stake_api.py
 )

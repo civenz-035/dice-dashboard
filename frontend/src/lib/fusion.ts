@@ -54,12 +54,6 @@ export type FusionConfig = {
 }
 
 // Function to create a new session with unique ID and timestamps
-type SessionData = {
-  sessionId: string
-  sessionStart: string
-  lastActive: string
-}
-
 export function createNewSession(): FusionConfig {
   const now = new Date().toISOString().replace("+00:00", "Z");
   return {

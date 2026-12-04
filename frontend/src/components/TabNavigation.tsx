@@ -6,34 +6,37 @@ interface TabNavigationProps {
 }
 
 const TABS: { id: TabType; icon: string; label: string }[] = [
-  { id: 'config', icon: '🎲', label: 'Dice' },
-  { id: 'fusion', icon: '💎', label: 'Fusion' },
   { id: 'monitor', icon: '📊', label: 'Monitor' },
-  { id: 'calc', icon: '🧮', label: 'Calc' },
+  { id: 'fusion', icon: '💎', label: 'Fusion' },
   { id: 'history', icon: '📚', label: 'History' },
   { id: 'settings', icon: '⚙️', label: 'Settings' },
 ]
 
 const TabNavigation = ({ activeTab, onTabChange }: TabNavigationProps) => {
   return (
-    <nav className="flex items-center gap-1 p-1.5 bg-gray-900/50 rounded-full w-fit">
-      {TABS.map((tab) => (
-        <button
-          key={tab.id}
-          onClick={() => onTabChange(tab.id)}
-          className={`
-            relative px-4 py-2 text-sm font-medium transition-all duration-200
-            rounded-full flex items-center gap-2
-            ${activeTab === tab.id
-              ? 'bg-white text-gray-950 shadow-lg'
-              : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800/50'
-            }
-          `}
-        >
-          <span className="text-base">{tab.icon}</span>
-          <span className="hidden sm:inline">{tab.label}</span>
-        </button>
-      ))}
+    <nav
+      aria-label="Primary navigation"
+      className="flex items-center gap-1 p-1 bg-surface border border-border rounded-full"
+    >
+      {TABS.map((tab) => {
+        const active = activeTab === tab.id
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onTabChange(tab.id)}
+            aria-current={active ? 'page' : undefined}
+            className={`px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-full flex items-center gap-1.5 transition-all whitespace-nowrap ${
+              active
+                ? 'bg-gradient-to-r from-accent to-accent2 text-white shadow-md shadow-accent/25'
+                : 'text-muted hover:text-text hover:bg-white/5'
+            }`}
+          >
+            <span className="text-sm leading-none">{tab.icon}</span>
+            <span className="hidden sm:inline">{tab.label}</span>
+          </button>
+        )
+      })}
     </nav>
   )
 }
