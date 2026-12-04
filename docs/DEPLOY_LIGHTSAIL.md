@@ -1,9 +1,13 @@
 # Deploying the dashboard on AWS Lightsail
 
 The dashboard runs as a static build on a Lightsail box, while `/api/*` is
-reverse-proxied over **Tailscale to the home PC**. That split exists because
-Stake (behind Cloudflare) rejects bets from AWS datacenter IPs, so the live API
-must stay on a residential connection.
+reverse-proxied over **Tailscale to the Termux phone** (`100.110.26.16:7374`).
+That split exists because Stake (behind Cloudflare) rejects bets from AWS
+datacenter IPs, so the live API must stay on a residential connection.
+
+The phone was chosen over the home PC because it can stay up 24/7 without
+leaving a desktop running. It shares the home WAN IP, so LIVE behaves exactly
+as it did on the PC.
 
 ## What exists
 
@@ -14,12 +18,48 @@ must stay on a residential connection.
 | URL | <https://32-236-222-3.sslip.io> |
 | TLS | Caddy, automatic (sslip.io maps the dashed IP to the real one) |
 | Web root | `/var/www/dice` (built `frontend/dist`) |
-| API | Caddy `handle /api/*` → `reverse_proxy 100.69.181.45:7374` (home PC over Tailscale) |
+| API | Caddy `handle /api/*` → `reverse_proxy 100.110.26.16:7374` (Termux phone over Tailscale) |
 | SSH | `ssh -i ~/.ssh/dice-lab-key.pem ubuntu@32.236.222.3` |
 | Region | `ap-southeast-2` |
 
 `inactive (dead)` for `dice-api` on the box is **expected**: the box does not run
-the FastAPI anymore. `/api` is served by the home PC.
+the FastAPI anymore.
+
+## The API host: Termux phone
+
+| Piece | Value |
+|---|---|
+| Tailscale IP | `100.110.26.16` |
+| SSH | `ssh -p 8022 -i ~/.ssh/dice-termux u0_a331@100.110.26.16` |
+| App root | `~/dice-lab` (`dice-dashboard/backend/live_api.py`, `lib/stake_api.py`, `config/fusion.env`) |
+| Config (SSOT for LIVE) | `~/dice-lab/config/fusion.env` |
+| Service | runit via `termux-services`: `$PREFIX/var/service/dice-api` |
+| Logs | `~/dice-lab/logs/service/current` (svlogd, timestamped) |
+| Health | `curl -s http://100.110.26.16:7374/api/health` |
+
+Python deps are pinned for Android: **FastAPI 0.115.6 + pydantic 1.x** (pure
+wheels). FastAPI ≥ 0.120 needs pydantic v2, which has no Termux wheel and would
+have to compile pydantic-core from Rust.
+
+### Control the service on the phone
+
+```bash
+ssh -p 8022 -i ~/.ssh/dice-termux u0_a331@100.110.26.16
+export SVDIR="$PREFIX/var/service"   # non-login SSH shells need this
+sv status dice-api                   # run: dice-api: (pid N) ...
+sv down dice-api && sv up dice-api   # restart
+tail -f ~/dice-lab/logs/service/current
+```
+
+`sv up` restarts it automatically if the process dies. After a phone reboot,
+services come back when Termux is opened; install **Termux:Boot** (F-Droid) to
+make `~/.termux/boot/10-dice-lab.sh` start it with zero taps.
+
+Push new code from the PC (no git needed on the phone):
+
+```bash
+bash dice-dashboard/deploy/termux-sync.sh
+```
 
 ## Deploy the frontend (normal update)
 
@@ -40,35 +80,38 @@ curl -s https://32-236-222-3.sslip.io/ | grep -o 'assets/index-[^"]*\.js'
 
 Rollback: `sudo tar xzf /var/backups/dice-web-<stamp>.tgz -C /var/www`.
 
-## Start the API at home
+## Start the API at home (legacy)
 
-`/api/*` reaches this PC only when uvicorn listens on the **Tailscale** address,
-not just loopback. The easiest way is the launcher (it detects the Tailscale IP
-automatically):
+The deployed site no longer depends on this PC — `/api/*` goes to the Termux
+phone. These steps are only for running a **local** copy against
+`localhost:3000`:
 
-- **Double-click:** `Desktop\stake_api.bat`
 - **CLI:** `stakeapi` (or `stake-api`) — SSOT alias → `dice-dashboard/start-live-api.sh`
 - **Manual:**
+
+```powershell
+python dice-dashboard\backend\live_api.py
+```
+
+Bind it to the Tailscale address only if you deliberately want the deployed
+site to use this PC again:
 
 ```powershell
 $env:DASHBOARD_API_HOST = "100.69.181.45"   # Tailscale IP of this PC
 python dice-dashboard\backend\live_api.py
 ```
 
-Override with `DASHBOARD_API_HOST` / `DASHBOARD_API_PORT` (e.g. bind
-`127.0.0.1` for local-only). The default stays `127.0.0.1`, so nothing is
-exposed on the LAN by accident.
 Check the chain:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' http://100.69.181.45:7374/api/health
+curl -s -o /dev/null -w '%{http_code}\n' http://100.110.26.16:7374/api/health
 curl -s -o /dev/null -w '%{http_code}\n' https://32-236-222-3.sslip.io/api/health
 ```
 
-Both must be `200`. If the first is `000`, the local process is bound to
-loopback only, is stopped, or Windows Firewall blocks the Tailscale interface.
-If the first is `200` and the second is `502`, Caddy is pointing at the wrong
-Tailscale IP (`sudo cat /etc/caddy/Caddyfile`).
+Both must be `200`. If the first is `000`, the phone is asleep, the runit
+service is down, or Tailscale is off on the phone. If the first is `200` and the
+second is `502`, Caddy is pointing at the wrong Tailscale IP
+(`sudo cat /etc/caddy/Caddyfile`).
 
 ## Do NOT run publish.sh / lightsail-setup.sh anymore
 
