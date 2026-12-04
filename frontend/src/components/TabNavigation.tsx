@@ -10,6 +10,7 @@ const TABS: { id: TabType; icon: string; label: string }[] = [
   { id: 'fusion', icon: '💎', label: 'Fusion' },
   { id: 'monitor', icon: '📊', label: 'Monitor' },
   { id: 'calc', icon: '🧮', label: 'Calc' },
+  { id: 'history', icon: '📚', label: 'History' },
   { id: 'settings', icon: '⚙️', label: 'Settings' },
 ]
 

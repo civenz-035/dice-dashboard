@@ -43,6 +43,9 @@ from pydantic import BaseModel
 
 from lib.stake_api import StakeClient, StakeAPIError, StakeAuthError, StakeBetError
 
+# Import bet history functionality
+from .bet_history import add_bet_record, get_bet_history, clear_bet_history, get_bet_history_by_mode, get_bet_history_by_id, delete_bet_record, update_bet_record
+
 # ══════════════════════════════════════════════════════════════════
 # FastAPI App Setup
 # ══════════════════════════════════════════════════════════════════
@@ -814,6 +817,30 @@ def _execute_live_fusion(
             wagered += actual_bet
             won = bool(result["won"])
 
+            # Create bet record for history
+            bet_record = {
+                "id": str(uuid.uuid4()),
+                "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "mode": "LIVE",
+                "balance": balance,
+                "bet": actual_bet,
+                "chance": bet_chance,
+                "multiplier": payout_for(bet_chance, house_edge),
+                "round": rnd,
+                "won": won,
+                "pnl": pnl,
+                "vault": vault,
+                "betId": str(result.get("bet_id") or ""),
+                "nonce": int(result.get("nonce") or 0),
+                "currency": req.currency,
+                "baseUrl": req.baseUrl,
+                "note": f"Round {rnd} in {current_mode} mode"
+            }
+            
+            # Add to history
+            add_bet_record(bet_record)
+            
+            # Create roll entry for the UI
             roll_entry = {
                 "round": rnd,
                 "bet": actual_bet,
@@ -1304,6 +1331,90 @@ async def delete_fusion_strategy(name: str) -> dict[str, Any]:
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "service": "dice-dashboard-live-api"}
+
+
+# ══════════════════════════════════════════════════════════════════
+# Bet History Endpoints
+# ══════════════════════════════════════════════════════════════════
+
+@app.get("/api/fusion/history")
+async def get_bet_history_endpoint() -> dict[str, Any]:
+    """Get all bet history records."""
+    history = get_bet_history()
+    return {
+        "ok": True,
+        "history": history,
+        "count": len(history)
+    }
+
+
+@app.get("/api/fusion/history/mode/{mode}")
+async def get_bet_history_by_mode_endpoint(mode: str) -> dict[str, Any]:
+    """Get bet history filtered by mode (SIM or LIVE)."""
+    history = get_bet_history_by_mode(mode)
+    return {
+        "ok": True,
+        "mode": mode,
+        "history": history,
+        "count": len(history)
+    }
+
+
+@app.get("/api/fusion/history/{record_id}")
+async def get_bet_history_by_id_endpoint(record_id: str) -> dict[str, Any]:
+    """Get a specific bet record by ID."""
+    record = get_bet_history_by_id(record_id)
+    if not record:
+        return {
+            "ok": False,
+            "error": f"Record not found: {record_id}"
+        }
+    return {
+        "ok": True,
+        "record": record
+    }
+
+
+@app.delete("/api/fusion/history/{record_id}")
+async def delete_bet_record_endpoint(record_id: str) -> dict[str, Any]:
+    """Delete a specific bet record by ID."""
+    if delete_bet_record(record_id):
+        return {
+            "ok": True,
+            "message": "Record deleted successfully"
+        }
+    return {
+        "ok": False,
+        "error": f"Failed to delete record: {record_id}"
+    }
+
+
+@app.post("/api/fusion/history/clear")
+async def clear_bet_history_endpoint() -> dict[str, Any]:
+    """Clear all bet history."""
+    if clear_bet_history():
+        return {
+            "ok": True,
+            "message": "Bet history cleared successfully"
+        }
+    return {
+        "ok": False,
+        "error": "Failed to clear bet history"
+    }
+
+
+@app.post("/api/fusion/history")
+async def add_bet_record_endpoint(record: dict) -> dict[str, Any]:
+    """Add a new bet record to history."""
+    if add_bet_record(record):
+        return {
+            "ok": True,
+            "message": "Bet record added successfully"
+        }
+    return {
+        "ok": False,
+        "error": "Failed to add bet record"
+    }
 
 
 # ══════════════════════════════════════════════════════════════════
