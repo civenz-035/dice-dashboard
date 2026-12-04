@@ -13,8 +13,21 @@ FRONTEND="$ROOT/frontend"
 BACKEND="$ROOT/backend"
 FRONT_PORT=3000
 API_PORT="${DASHBOARD_API_PORT:-7374}"
+
+# Bind the API where the Lightsail Caddy can reach it: the Tailscale IP, not
+# loopback. Caddy reverse-proxies /api/* here so LIVE bets leave from the home
+# IP. Vite's proxy follows the same host so localhost:3000 keeps working.
+API_HOST="${DASHBOARD_API_HOST:-}"
+if [ -z "$API_HOST" ] && command -v tailscale >/dev/null 2>&1; then
+  API_HOST="$(tailscale ip -4 2>/dev/null | head -n1 | tr -d '\r' || true)"
+fi
+[ -n "$API_HOST" ] || API_HOST="127.0.0.1"
+export DASHBOARD_API_HOST="$API_HOST"
+export DASHBOARD_API_URL="${DASHBOARD_API_URL:-http://${API_HOST}:${API_PORT}}"
+HEALTH_HOST="$API_HOST"
+[ "$HEALTH_HOST" = "0.0.0.0" ] && HEALTH_HOST="127.0.0.1"
 URL="http://localhost:${FRONT_PORT}"
-HEALTH="http://127.0.0.1:${API_PORT}/api/health"
+HEALTH="http://${HEALTH_HOST}:${API_PORT}/api/health"
 LOG_DIR="${TMPDIR:-/tmp}/dice-dashboard"
 SIM=0
 OPEN=1
@@ -45,7 +58,7 @@ printf '  frontend : %s\n' "$URL"
 if [ "$SIM" -eq 1 ]; then
   printf '  live api : off (--sim)\n'
 else
-  printf '  live api : http://127.0.0.1:%s\n' "$API_PORT"
+  printf '  live api : http://%s:%s\n' "$API_HOST" "$API_PORT"
 fi
 printf '\n'
 

@@ -36,8 +36,26 @@ $Frontend  = Join-Path $Root 'frontend'
 $Backend   = Join-Path $Root 'backend'
 $FrontPort = 3000
 $ApiPort   = if ($env:DASHBOARD_API_PORT) { [int]$env:DASHBOARD_API_PORT } else { 7374 }
+
+# Bind the API where the Lightsail Caddy can reach it: the Tailscale IP, not
+# loopback. (Caddy reverse-proxies /api/* to this machine so LIVE bets leave
+# from the home IP.) Vite's proxy follows the same host so localhost:3000
+# keeps working. Set DASHBOARD_API_HOST=127.0.0.1 to opt out.
+$ApiHost = $env:DASHBOARD_API_HOST
+if (-not $ApiHost) {
+  foreach ($cand in @('tailscale', 'C:\Program Files\Tailscale\tailscale.exe')) {
+    try {
+      $tsIp = @(& $cand ip -4 2>$null) | Select-Object -First 1
+      if ($tsIp) { $ApiHost = $tsIp.Trim(); break }
+    } catch { }
+  }
+}
+if (-not $ApiHost) { $ApiHost = '127.0.0.1' }
+$env:DASHBOARD_API_HOST = $ApiHost
+if (-not $env:DASHBOARD_API_URL) { $env:DASHBOARD_API_URL = "http://${ApiHost}:$ApiPort" }
+$HealthHost = if ($ApiHost -in @('0.0.0.0', '::')) { '127.0.0.1' } else { $ApiHost }
 $Url       = "http://localhost:$FrontPort"
-$HealthUrl = "http://127.0.0.1:$ApiPort/api/health"
+$HealthUrl = "http://${HealthHost}:$ApiPort/api/health"
 $LogDir    = Join-Path $env:TEMP 'dice-dashboard'
 
 function Write-Step($msg) { Write-Host "  $msg" -ForegroundColor DarkGray }
@@ -112,7 +130,8 @@ Write-Host "  frontend : $Url"
 if ($Sim) {
   Write-Host '  live api : off (-Sim)' -ForegroundColor DarkGray
 } else {
-  Write-Host "  live api : http://127.0.0.1:$ApiPort"
+  Write-Host "  live api : http://${ApiHost}:$ApiPort"
+  if ($ApiHost -ne '127.0.0.1') { Write-Host "             (reachable from Lightsail via Tailscale)" -ForegroundColor DarkGray }
 }
 Write-Host ''
 
