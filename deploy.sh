@@ -180,7 +180,7 @@ verify_deployment() {
     
     # Verify deployment
     echo "Verifying website..."
-    if curl -s -f https://32-236-222-3.sslip.io/ 2>/dev/null | grep -q 'assets/index-[^"]*\\.js'; then
+    if curl -s -f https://32-236-222-3.sslip.io/ 2>/dev/null | grep -q 'assets/index-[^"]*\.js'; then
         echo "✅ Website is accessible"
     else
         echo "❌ Website is not accessible"
