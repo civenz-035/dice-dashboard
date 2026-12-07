@@ -236,6 +236,7 @@ _FUSION_ENV_MAP: tuple[tuple[str, str, str], ...] = (
     ("stopLossStreak", "FUSION_STOP_LOSS_STREAK", "int"),
     # Non-secret live settings (the API key is deliberately never exposed).
     ("currency", "STAKE_CURRENCY", "str"),
+    ("currencyPresets", "STAKE_CURRENCY_PRESETS", "str"),
     ("baseUrl", "STAKE_BASE_URL", "str"),
 )
 
@@ -684,7 +685,7 @@ def _execute_live_fusion(
 
         current_mode = "WAGER" if main_mode == 1 else "PROFIT"
         chance = wager_chance if current_mode == "WAGER" else (
-            chance_min if req.autoChance else chance_fixed
+            random_chance(chance_min, chance_max) if req.autoChance else chance_fixed
         )
         base_bet = min_bet
         divisor = 1.0
@@ -778,7 +779,7 @@ def _execute_live_fusion(
             )
             next_bet = wager_base_bet
         else:
-            update_base()
+            update_base(chance)
             next_bet = max(base_bet, min_bet)
 
         if job is not None:
@@ -787,6 +788,10 @@ def _execute_live_fusion(
                 job["balance"] = balance
                 job["api_balance"] = api_balance
                 job["next_bet"] = next_bet
+                job["chance"] = chance
+                job["loss_mul"] = loss_mul
+                job["allowed_losses"] = allowed_losses
+                job["consecutive_losses"] = consecutive_losses
                 job["current_mode"] = current_mode
                 job["max_rounds"] = max_rounds
 
@@ -843,6 +848,11 @@ def _execute_live_fusion(
             # Add to history
             add_bet_record(bet_record)
             
+            # Consecutive loss count for this roll:
+            # - on win: how many consecutive losses preceded this win (0 = won on 1st bet)
+            # - on loss: consecutive losses including this roll
+            roll_con_loss = consecutive_losses if won else (consecutive_losses + 1)
+
             # Create roll entry for the UI
             roll_entry = {
                 "round": rnd,
@@ -854,6 +864,7 @@ def _execute_live_fusion(
                 "balance": balance,
                 "vault": vault,
                 "mode": current_mode,
+                "conLoss": roll_con_loss,
                 "betId": str(result.get("bet_id") or ""),
                 "nonce": int(result.get("nonce") or 0),
             }
@@ -871,8 +882,9 @@ def _execute_live_fusion(
                         separate_profit_reset()
                         reason = "wager target reached"
                 else:
-                    if req.autoChance and req.randomOnWin:
-                        chance = random_chance(chance_min, chance_max)
+                    if req.autoChance:
+                        if req.randomOnWin:
+                            chance = random_chance(chance_min, chance_max)
                     else:
                         chance = chance_fixed
 
@@ -889,6 +901,8 @@ def _execute_live_fusion(
                         cp = balance - original_cycle_balance
                         if cp > 0:
                             separate_profit_reset()
+                            if req.autoChance and not req.randomOnWin:
+                                chance = random_chance(chance_min, chance_max)
                             update_base(chance)
                             next_bet = max(base_bet, min_bet)
             else:
@@ -969,6 +983,10 @@ def _execute_live_fusion(
                     job["api_balance"] = api_balance
                     job["vault"] = vault
                     job["next_bet"] = next_bet
+                    job["chance"] = chance
+                    job["loss_mul"] = loss_mul
+                    job["allowed_losses"] = allowed_losses
+                    job["consecutive_losses"] = consecutive_losses
                     job["current_mode"] = current_mode
                     job["total_wagered"] = wagered
                     job["max_loss_streak"] = max_loss_streak
@@ -1027,11 +1045,13 @@ async def check_status(req: StatusRequest) -> dict[str, Any]:
         if not ok:
             return {"ok": False, "error": msg}
 
-        balance = client.get_currency_balance(req.currency)
+        balances = client.get_balances()
+        balance = balances.get(req.currency.lower(), 0.0)
 
         return {
             "ok": True,
             "balance": balance,
+            "balances": balances,
             "latency": latency_ms,
             "currency": req.currency,
             "message": f"Connected to {req.baseUrl}",
@@ -1074,6 +1094,10 @@ async def start_live_job(req: RunRequest) -> dict[str, Any]:
         "api_balance": 0.0,
         "vault": 0.0,
         "next_bet": 0.0,
+        "chance": 0.0,
+        "loss_mul": float(req.manualLossMul or 1.006),
+        "allowed_losses": max(1, req.allowedLosses),
+        "consecutive_losses": 0,
         "net_pnl": 0.0,
         "total_wagered": 0.0,
         "max_loss_streak": 0,
@@ -1127,6 +1151,10 @@ async def get_live_job(job_id: str, after: int = 0) -> dict[str, Any]:
             "apiBalance": job["api_balance"],
             "vault": job["vault"],
             "nextBet": job["next_bet"],
+            "chance": job["chance"],
+            "lossMul": job["loss_mul"],
+            "allowedLosses": job["allowed_losses"],
+            "consecutiveLosses": job["consecutive_losses"],
             "netPnl": job["net_pnl"],
             "totalWagered": job["total_wagered"],
             "maxLossStreak": job["max_loss_streak"],

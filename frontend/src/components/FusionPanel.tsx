@@ -3,10 +3,17 @@ import { StableNumberInput } from './StableInput'
 import {
   type FusionConfig,
   type FusionEnvSource,
+  DEFAULT_CURRENCY_PRESETS,
   DEFAULT_FUSION,
   loadFusionConfig,
+  loadLiveApiKey,
+  loadLiveRounds,
+  parseCurrencyPresets,
   saveFusionConfig,
   saveFusionConfigToEnv,
+  saveLiveApiKey,
+  saveLiveBalances,
+  saveLiveRounds,
   syncFusionConfigFromEnv,
   createNewSession,
   resetSession
@@ -95,14 +102,25 @@ const PRESETS = [
 // SECTIONS
 // ══════════════════════════════════════════════════════════════════
 
+const CURRENCY_CATALOG = [
+  'usdt',
+  'thb',
+  'btc',
+  'eth',
+  'ltc',
+  'sol',
+  'trx',
+  'pol',
+  'doge',
+  'xrp',
+  'bnb',
+  'usdc',
+]
+
 const GROUPS = [
-  { id: 'bankroll', icon: '💰', label: 'Bankroll', desc: 'Capital & limits' },
-  { id: 'core', icon: '🎯', label: 'Core', desc: 'Mode & vault' },
-  { id: 'auto', icon: '🤖', label: 'Auto', desc: 'Calculation' },
-  { id: 'chance', icon: '🎲', label: 'Chance', desc: 'Win probability' },
-  { id: 'wager', icon: '⚡', label: 'Wager', desc: 'Mode 1 only' },
-  { id: 'safety', icon: '🛡️', label: 'Safety', desc: 'Stop rules' },
-  { id: 'live', icon: '🔴', label: 'Live', desc: 'Real money' },
+  { id: 'live_setting', icon: '💻', label: 'Live setting', desc: 'Bankroll & Live API' },
+  { id: 'core', icon: '🎯', label: 'Core', desc: 'Mode & Wager' },
+  { id: 'configurations', icon: '🚀', label: 'Configurations', desc: 'Auto, Chance & Safety' },
 ]
 
 // ══════════════════════════════════════════════════════════════════
@@ -207,8 +225,17 @@ const FusionPanel = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // ── Live API state (API key stays in memory only, never persisted) ──
-  const [apiKey, setApiKey] = useState('')
+  // ── Live API state (API key + liveRounds saved in browser localStorage, never to fusion.env) ──
+  const [apiKey, setApiKeyState] = useState(() => loadLiveApiKey())
+  const [liveRounds, setLiveRoundsState] = useState(() => loadLiveRounds(config.maxRounds || 10))
+  const setApiKey = (val: string) => {
+    setApiKeyState(val)
+    saveLiveApiKey(val)
+  }
+  const setLiveRounds = (n: number) => {
+    setLiveRoundsState(n)
+    saveLiveRounds(n)
+  }
   const [liveStatus, setLiveStatus] = useState<{
     connected?: boolean
     balance?: number
@@ -254,6 +281,12 @@ const FusionPanel = () => {
       const data = await postJson('/api/fusion/live/status', { apiKey, currency, baseUrl })
       if (data.ok) {
         setLiveStatus({ connected: true, balance: data.balance, latency: data.latency })
+        if (data.balances && typeof data.balances === 'object') {
+          saveLiveBalances(data.balances as Record<string, number>)
+        }
+        if (typeof data.balance === 'number' && !Number.isNaN(data.balance)) {
+          setValue('startBalance', data.balance)
+        }
       } else {
         setLiveStatus({ error: data.error })
       }
@@ -587,110 +620,72 @@ This uses real money.`,
   // GROUP CONTENT
   // ══════════════════════════════════════════════════════════════════
 
+  const selectedPresets = parseCurrencyPresets(config.currencyPresets)
+  const allPresetOptions = Array.from(new Set([...CURRENCY_CATALOG, ...selectedPresets]))
+  const toggleCurrencyPreset = (code: string) => {
+    const lower = code.toLowerCase()
+    const exists = selectedPresets.includes(lower)
+    if (exists && selectedPresets.length <= 1) return // keep at least 1
+    const next = exists
+      ? selectedPresets.filter((c) => c !== lower)
+      : [...selectedPresets, lower]
+    setValue('currencyPresets', next.join(','))
+  }
+
   const renderGroupContent = () => {
     switch (activeGroup) {
-      case 'bankroll':
+      case 'live_setting':
         return (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <NumberField label="Start balance" hint="Capital" value={config.startBalance} onChange={v => setValue('startBalance', v)} step={0.01} />
-            <NumberField label="Minimum bet" hint="Floor" value={config.minBet} onChange={v => setValue('minBet', v)} step={0.001} />
-          </div>
-        )
+          <div className="space-y-3">
+            {/* Bankroll */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <NumberField
+                label="Start balance"
+                hint="Default = live balance (Check API)"
+                value={config.startBalance}
+                onChange={v => setValue('startBalance', v)}
+                step={0.01}
+              />
+              <NumberField
+                label="Minimum bet"
+                hint="Floor"
+                value={config.minBet}
+                onChange={v => setValue('minBet', v)}
+                step={0.001}
+              />
+            </div>
 
-      case 'core':
-        return (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <SelectField
-              label="Strategy mode"
-              hint="Engine"
-              value={config.mainMode}
-              options={[1, 2]}
-              onChange={v => setValue('mainMode', v)}
-              labels={MODE_NAMES}
-            />
-            <ToggleField label="Profit vault" hint="Skim wins" value={config.enableVault} onChange={v => setValue('enableVault', v)} />
-          </div>
-        )
+            {/* Currency Preset for Monitor Live Dropdown */}
+            <div className="bg-surface/60 border border-border rounded-lg p-3">
+              <div className="flex items-baseline justify-between gap-2 mb-2">
+                <span className="text-xs font-medium text-text">Monitor currency presets</span>
+                <span className="text-[10px] text-muted">
+                  Shown in Monitor (LIVE) dropdown · saved to fusion.env
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {allPresetOptions.map((code) => {
+                  const active = selectedPresets.includes(code)
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => toggleCurrencyPreset(code)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold border transition-colors ${
+                        active
+                          ? 'bg-accent/20 border-accent text-accent'
+                          : 'bg-background border-border text-muted hover:text-text'
+                      }`}
+                    >
+                      {active ? '✓ ' : ''}
+                      {code.toUpperCase()}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
 
-      case 'auto':
-        return (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <ToggleField label="Auto base bet" hint="Balance ÷ divisor" value={config.autoCalBaseBet} onChange={v => setValue('autoCalBaseBet', v)} />
-            {!config.autoCalBaseBet && (
-              <NumberField label="Manual base bet" hint="Fixed" value={config.manualBaseBet} onChange={v => setValue('manualBaseBet', v)} step={0.001} />
-            )}
-
-            <ToggleField label="Auto loss multiplier" hint="Dynamic" value={config.autoCalLossMul} onChange={v => setValue('autoCalLossMul', v)} />
-            {!config.autoCalLossMul && (
-              <NumberField label="Manual loss multiplier" hint="Fixed" value={config.manualLossMul} onChange={v => setValue('manualLossMul', v)} step={0.001} />
-            )}
-
-            <ToggleField label="Auto allowed losses" hint="From risk" value={config.autoCalAllowedLoss} onChange={v => setValue('autoCalAllowedLoss', v)} />
-            {!config.autoCalAllowedLoss && (
-              <NumberField label="Allowed losses" hint="Max streak" value={config.allowedLosses} onChange={v => setValue('allowedLosses', v)} step={1} />
-            )}
-
-            {config.autoCalAllowedLoss && (
-              <NumberField label="Risk alpha (α)" hint="Tolerance" value={config.riskAlpha} onChange={v => setValue('riskAlpha', v)} step={0.001} />
-            )}
-          </div>
-        )
-
-      case 'chance':
-        return (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <ToggleField label="Randomize chance" hint="Per round" value={config.autoChance} onChange={v => setValue('autoChance', v)} />
-            {config.autoChance ? (
-              <>
-                <NumberField label="Chance min" hint="Range" value={config.chanceMin} onChange={v => setValue('chanceMin', v)} step={0.1} suffix="%" />
-                <NumberField label="Chance max" hint="Range" value={config.chanceMax} onChange={v => setValue('chanceMax', v)} step={0.1} suffix="%" />
-                <div className="grid grid-cols-2 gap-2">
-                  <ToggleField label="On win" value={config.randomOnWin} onChange={v => setValue('randomOnWin', v)} />
-                  <ToggleField label="On loss" value={config.randomOnLose} onChange={v => setValue('randomOnLose', v)} />
-                </div>
-              </>
-            ) : (
-              <NumberField label="Chance" hint="Fixed" value={config.chanceFixed} onChange={v => setValue('chanceFixed', v)} step={0.1} suffix="%" />
-            )}
-            <NumberField label="Multiplier bonus" hint="Boost" value={config.riskBonusPct} onChange={v => setValue('riskBonusPct', v)} step={1} suffix="%" />
-          </div>
-        )
-
-      case 'wager':
-        return config.mainMode === 1 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <NumberField label="Wager chance" hint="Mode 1" value={config.wagerChance} onChange={v => setValue('wagerChance', v)} step={0.5} suffix="%" />
-            <NumberField label="Bet % of balance" hint="Size" value={config.wagerBetPct} onChange={v => setValue('wagerBetPct', v)} step={0.1} suffix="%" />
-            <NumberField label="Wager target" hint="Goal" value={config.wagerTarget} onChange={v => setValue('wagerTarget', v)} step={10} />
-            <ToggleField label="Stop at target" value={config.enableWagerTarget} onChange={v => setValue('enableWagerTarget', v)} />
-            <NumberField label="Loss cut" hint="Drawdown" value={config.lossCutPct} onChange={v => setValue('lossCutPct', v)} step={0.5} suffix="%" />
-            <NumberField label="Recover profit" hint="Target" value={config.recoverProfitPct} onChange={v => setValue('recoverProfitPct', v)} step={0.5} suffix="%" />
-          </div>
-        ) : (
-          <div className="text-center py-8 text-muted">
-            <div className="text-2xl mb-2">⚡</div>
-            <p className="text-xs">These settings only apply to Mode 1 (Wager + Recovery).</p>
-            <button
-              onClick={() => setValue('mainMode', 1)}
-              className="mt-3 px-3 py-1.5 rounded-lg border border-border text-xs text-muted hover:border-accent hover:text-accent transition-colors"
-            >
-              Switch to Wager mode
-            </button>
-          </div>
-        )
-
-      case 'safety':
-        return (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <NumberField label="Stop profit" hint="ROI target" value={config.stopProfit} onChange={v => setValue('stopProfit', v)} step={0.1} suffix="×" />
-            <NumberField label="Stop loss" hint="Max drawdown" value={config.stopLoss} onChange={v => setValue('stopLoss', v)} step={0.1} suffix="×" />
-            <NumberField label="Max loss streak" hint="Stops run" value={config.stopLossStreak} onChange={v => setValue('stopLossStreak', v)} step={1} />
-          </div>
-        )
-
-      case 'live':
-        return (
-          <div className="space-y-2">
+            {/* Live API */}
             <div className="bg-red-950/40 border border-red-800/50 rounded-lg p-3 flex items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-bold text-red-400">🔴 Real money</div>
@@ -703,7 +698,18 @@ This uses real money.`,
               <div className="bg-surface/60 border border-border rounded-lg p-3 sm:col-span-2">
                 <div className="flex items-baseline justify-between gap-2 mb-1.5">
                   <span className="text-xs font-medium text-text">API key</span>
-                  <span className="text-[10px] text-muted">memory only, never saved</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-emerald-400">saved in browser (localStorage)</span>
+                    {apiKey && (
+                      <button
+                        type="button"
+                        onClick={() => setApiKey('')}
+                        className="text-[10px] text-red-400 hover:text-red-300 underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <input
                   type="password"
@@ -717,7 +723,10 @@ This uses real money.`,
               <SelectField
                 label="Currency"
                 value={currency}
-                options={['pol', 'trx', 'usdt', 'btc', 'eth', 'ltc', 'doge']}
+                options={Array.from(new Set([...(selectedPresets.length ? selectedPresets : DEFAULT_CURRENCY_PRESETS), currency]))}
+                labels={Object.fromEntries(
+                  Array.from(new Set([...(selectedPresets.length ? selectedPresets : DEFAULT_CURRENCY_PRESETS), currency])).map((c) => [c, c.toUpperCase()]),
+                )}
                 onChange={(v) => setValue('currency', v)}
               />
               <SelectField
@@ -733,6 +742,24 @@ This uses real money.`,
                 step={10}
                 onChange={(v) => setValue('maxRounds', Math.max(1, Math.floor(v)))}
               />
+              <div className="bg-surface/60 border border-border rounded-lg p-3">
+                <div className="flex items-baseline justify-between gap-2 mb-1.5">
+                  <span className="text-xs font-medium text-text">Monitor live rounds</span>
+                  <span className="text-[10px] text-muted">Per Run Live</span>
+                </div>
+                <select
+                  aria-label="Monitor live rounds limit"
+                  value={liveRounds}
+                  onChange={(e) => setLiveRounds(Number(e.target.value))}
+                  className="w-full bg-background border border-border rounded-lg px-2.5 py-2 text-xs font-mono text-text focus:border-accent focus:outline-none"
+                >
+                  {[5, 10, 25, 50, 100, 500, ...(config.maxRounds > 0 && ![5, 10, 25, 50, 100, 500].includes(config.maxRounds) ? [config.maxRounds] : [])].map((n) => (
+                    <option key={n} value={n}>
+                      {n} rounds{n === config.maxRounds ? ' (cfg)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -741,7 +768,7 @@ This uses real money.`,
                 disabled={checking || !apiKey.trim()}
                 className="py-2 rounded-lg text-xs font-medium bg-gray-800 text-white hover:bg-gray-700 disabled:opacity-40 transition-colors"
               >
-                {checking ? 'Checking…' : '🔌 Check connection'}
+                {checking ? 'Checking…' : '🔌 Check API'}
               </button>
               <button
                 onClick={runLive}
@@ -761,6 +788,7 @@ This uses real money.`,
                       {liveStatus.balance?.toFixed(8)} {currency.toUpperCase()}
                     </span>
                     <span className="text-muted">{liveStatus.latency}ms</span>
+                    <span className="text-emerald-400/80 text-[10px]">· Start balance synced</span>
                   </div>
                 ) : (
                   <span className="text-danger break-words">❌ {liveStatus.error}</span>
@@ -788,6 +816,101 @@ This uses real money.`,
                 <div>Wager <span className="font-mono text-muted">{liveResult.total_wagered?.toFixed(8)}</span></div>
               </div>
             )}
+          </div>
+        )
+
+      case 'core':
+        return (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <SelectField
+                label="Strategy mode"
+                hint="Engine"
+                value={config.mainMode}
+                options={[1, 2]}
+                onChange={v => setValue('mainMode', v)}
+                labels={MODE_NAMES}
+              />
+              <ToggleField label="Profit vault" hint="Skim wins" value={config.enableVault} onChange={v => setValue('enableVault', v)} />
+            </div>
+
+            {config.mainMode === 1 && (
+              <div className="pt-2 border-t border-border/60 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-cyan-300">⚡ Wager &amp; Recovery</span>
+                  <span className="text-[10px] text-muted">Mode 1: Wager + Recovery</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <NumberField label="Wager chance" hint="Mode 1" value={config.wagerChance} onChange={v => setValue('wagerChance', v)} step={0.5} suffix="%" />
+                  <NumberField label="Bet % of balance" hint="Size" value={config.wagerBetPct} onChange={v => setValue('wagerBetPct', v)} step={0.1} suffix="%" />
+                  <NumberField label="Wager target" hint="Goal" value={config.wagerTarget} onChange={v => setValue('wagerTarget', v)} step={10} />
+                  <ToggleField label="Stop at target" value={config.enableWagerTarget} onChange={v => setValue('enableWagerTarget', v)} />
+                  <NumberField label="Loss cut" hint="Drawdown" value={config.lossCutPct} onChange={v => setValue('lossCutPct', v)} step={0.5} suffix="%" />
+                  <NumberField label="Recover profit" hint="Target" value={config.recoverProfitPct} onChange={v => setValue('recoverProfitPct', v)} step={0.5} suffix="%" />
+                </div>
+              </div>
+            )}
+          </div>
+        )
+
+      case 'configurations':
+        return (
+          <div className="space-y-4">
+            {/* Auto */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold text-text">🤖 Auto Calculation</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <ToggleField label="Auto base bet" hint="Balance ÷ divisor" value={config.autoCalBaseBet} onChange={v => setValue('autoCalBaseBet', v)} />
+                {!config.autoCalBaseBet && (
+                  <NumberField label="Manual base bet" hint="Fixed" value={config.manualBaseBet} onChange={v => setValue('manualBaseBet', v)} step={0.001} />
+                )}
+
+                <ToggleField label="Auto loss multiplier" hint="Dynamic" value={config.autoCalLossMul} onChange={v => setValue('autoCalLossMul', v)} />
+                {!config.autoCalLossMul && (
+                  <NumberField label="Manual loss multiplier" hint="Fixed" value={config.manualLossMul} onChange={v => setValue('manualLossMul', v)} step={0.001} />
+                )}
+
+                <ToggleField label="Auto allowed losses" hint="From risk" value={config.autoCalAllowedLoss} onChange={v => setValue('autoCalAllowedLoss', v)} />
+                {!config.autoCalAllowedLoss && (
+                  <NumberField label="Allowed losses" hint="Max streak" value={config.allowedLosses} onChange={v => setValue('allowedLosses', v)} step={1} />
+                )}
+
+                {config.autoCalAllowedLoss && (
+                  <NumberField label="Risk alpha (α)" hint="Tolerance" value={config.riskAlpha} onChange={v => setValue('riskAlpha', v)} step={0.001} />
+                )}
+              </div>
+            </div>
+
+            {/* Chance */}
+            <div className="pt-2 border-t border-border/60 space-y-2">
+              <div className="text-[11px] font-bold text-text">🎲 Chance &amp; Multiplier</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <ToggleField label="Randomize chance" hint="Per round" value={config.autoChance} onChange={v => setValue('autoChance', v)} />
+                {config.autoChance ? (
+                  <>
+                    <NumberField label="Chance min" hint="Range" value={config.chanceMin} onChange={v => setValue('chanceMin', v)} step={0.1} suffix="%" />
+                    <NumberField label="Chance max" hint="Range" value={config.chanceMax} onChange={v => setValue('chanceMax', v)} step={0.1} suffix="%" />
+                    <div className="grid grid-cols-2 gap-2">
+                      <ToggleField label="On win" value={config.randomOnWin} onChange={v => setValue('randomOnWin', v)} />
+                      <ToggleField label="On loss" value={config.randomOnLose} onChange={v => setValue('randomOnLose', v)} />
+                    </div>
+                  </>
+                ) : (
+                  <NumberField label="Chance" hint="Fixed" value={config.chanceFixed} onChange={v => setValue('chanceFixed', v)} step={0.1} suffix="%" />
+                )}
+                <NumberField label="Multiplier bonus" hint="Boost" value={config.riskBonusPct} onChange={v => setValue('riskBonusPct', v)} step={1} suffix="%" />
+              </div>
+            </div>
+
+            {/* Safety */}
+            <div className="pt-2 border-t border-border/60 space-y-2">
+              <div className="text-[11px] font-bold text-text">🛡️ Safety Caps</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <NumberField label="Stop profit" hint="ROI target" value={config.stopProfit} onChange={v => setValue('stopProfit', v)} step={0.1} suffix="×" />
+                <NumberField label="Stop loss" hint="Max drawdown" value={config.stopLoss} onChange={v => setValue('stopLoss', v)} step={0.1} suffix="×" />
+                <NumberField label="Max loss streak" hint="Stops run" value={config.stopLossStreak} onChange={v => setValue('stopLossStreak', v)} step={1} />
+              </div>
+            </div>
           </div>
         )
 

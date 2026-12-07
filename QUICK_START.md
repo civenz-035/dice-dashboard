@@ -50,23 +50,46 @@ npm run dev                   # http://localhost:3000  (proxy /api ไป 7374)
 
 `npm run build` = production build (รัน `tsc` ด้วย) → ได้ `frontend/dist/`
 
-## 🌐 Deploy
+## 🌐 Deploy (แยก Frontend / Backend)
 
-### หน้าเว็บ → Lightsail
+ระบบ Production แยก deploy เป็น 2 ฝั่งเพื่อหลบการบล็อก IP datacenter (Cloudflare 403) ของ Stake API:
+
+- **Frontend (`dice-lab`) → AWS Lightsail (`32.236.222.3`)**: เสิร์ฟไฟล์ static จาก `/var/www/dice` ผ่าน Caddy + HTTPS (<https://32-236-222-3.sslip.io>) และ reverse proxy `/api/*` ข้าม Tailscale ไปยังมือถือ
+- **Backend (`/api/*`) → Android Termux (`100.110.26.16:8022`)**: รัน FastAPI (`live_api.py` ที่พอร์ต `7374`) ด้วย IP เน็ตบ้าน/มือถือผ่าน Tailscale และคุมด้วย `runit` (`dice-api`)
+
+### วิธีที่ 1: รันสคริปต์เดียวจบ (`deploy.sh`)
+
+```bash
+bash dice-dashboard/deploy.sh
+```
+
+ขั้นตอนที่ `deploy.sh` ทำให้โดยอัตโนมัติ:
+1. ตรวจเครื่องมือที่ต้องใช้ (`npm`, `ssh`, `scp`, `git`) + แสดง git version และเช็กสถานะ `/api/health` กับหน้าเว็บปัจจุบัน
+2. ขอยืนยันก่อน deploy ขึ้น Production
+3. ทดสอบ SSH ไปยัง **Lightsail** (`ubuntu@32.236.222.3`, key `~/.ssh/dice-lab-key.pem`) และ **Termux** (`u0_a331@100.110.26.16` พอร์ต `8022`, key `~/.ssh/dice-termux`)
+4. Build frontend (`npm install && npm run build` ใน `frontend/`)
+5. Git sync (`git add -A && commit && push` ถ้ามีการแก้ไขค้างอยู่)
+6. **Deploy Frontend → Lightsail**: สำรอง `/var/www/dice` ไว้ที่ `/var/backups/dice-web-*.tgz` แล้ว `scp frontend/dist/.` ไปที่ `/var/www/dice/`
+7. **Deploy Backend → Termux (เลือกได้)**: ถามยืนยันก่อนเรียก `deploy/termux-sync.sh` (อัปเดตโค้ด + restart `dice-api` โดย **ไม่เขียนทับ** `~/dice-lab/config/fusion.env` บนมือถือ)
+8. ตรวจสอบหลัง deploy (`assets/index-*.js`, `/api/health`, และไฟล์ใน `/var/www/dice/`)
+
+### วิธีที่ 2: แยกสั่งทีละฝั่ง (Manual)
+
+#### หน้าเว็บ → Lightsail (`dice-lab`)
 
 ```bash
 cd dice-dashboard/frontend && npm run build
 scp -r -i ~/.ssh/dice-lab-key.pem dist/. ubuntu@32.236.222.3:/var/www/dice/
 ```
 
-### Backend → มือถือ Termux
+#### Backend → มือถือ Termux
 
 ```bash
 # ครั้งแรก (หรือเมื่อลง Termux ใหม่): deps + runit service + boot hook
 ssh -p 8022 -i ~/.ssh/dice-termux u0_a331@100.110.26.16 'bash -s' \
     < dice-dashboard/deploy/termux-setup.sh
 
-# อัปเดตโค้ดครั้งต่อไป
+# อัปเดตโค้ดครั้งต่อไป (ไม่ทับ fusion.env บนมือถือ)
 bash dice-dashboard/deploy/termux-sync.sh              # ส่งโค้ด + restart
 bash dice-dashboard/deploy/termux-sync.sh --config     # + seed config ถ้ายังไม่มี
 ```
@@ -77,7 +100,7 @@ bash dice-dashboard/deploy/termux-sync.sh --config     # + seed config ถ้า
 ssh -p 8022 -i ~/.ssh/dice-termux u0_a331@100.110.26.16
 export SVDIR="$PREFIX/var/service"
 sv status dice-api
-sv down dice-api && sv up dice-api
+sv restart dice-api
 tail -f ~/dice-lab/logs/service/current
 ```
 
@@ -99,13 +122,17 @@ tail -f ~/dice-lab/logs/service/current
 
 ## 🎮 ฟีเจอร์หลัก
 
-- Configurable menu (เลือก field ที่อยากเห็น), presets จาก `bin/presets.py`
-- Monitor: equity chart, live roll, KPI 8 ช่อง (เลือกได้), fullscreen, 1×–10×
-- Fusion Bot: Mode 1 Wager / Mode 2 Profit, auto base bet, auto loss mul,
-  vault / compound, stop profit / stop loss / stop on hit
-- LIVE: ตรวจ balance, รันจริงทีละรอบ, แสดง `betId` + `nonce`
-- ค่า safety ฝั่ง server (ไม่ใช่แค่ UI): rounds 1–50, chance 0.01–98,
-  bet clamp ตาม minimum ของ currency, หยุดเมื่อต่ำกว่า minimum
+- **📊 Monitor**:
+  - **SIM mode**: equity chart, live roll, KPI 8 ช่อง (เลือกได้ผ่าน `⚙ Metrics`), fullscreen, ปรับความเร็ว 1×–10×
+  - **LIVE mode**: วางเดิมพันจริงทีละรอบผ่าน Stake API, แสดง `betId` + `nonce`, มีปุ่ม **↻ Refresh** ดึง balance จริงจาก API และ **Currency Dropdown** (ค้นหาสกุลเงินตาม Currency Presets และสลับสกุลเงินแทงจริงได้ทันที)
+- **💎 Fusion (3 แท็บหลัก)**:
+  - **💻 Live setting**: ตั้งค่า Bankroll + Live API, กด `🔌 Check API` เพื่ออัปเดต `Start balance = live balance` อัตโนมัติ, และเลือก **Monitor currency presets** (`STAKE_CURRENCY_PRESETS`) บันทึกลง `config/fusion.env`
+  - **🎯 Core**: เลือก Strategy Mode (`Wager + Recovery` / `Profit Only`) + Profit Vault โดยส่วน `⚡ Wager & Recovery` จะแสดงเมื่อเลือกโหมด 1
+  - **🚀 Configurations**: รวม Auto Calculation, Chance & Multiplier และ Safety Caps ไว้ในหน้าเดียว
+- **📚 History (Live Current Session)**:
+  - แยกดูทีละโหมด **`SIM`** หรือ **`LIVE`** พร้อม **Live Logs** ไหลลงมา (รายการล่าสุดอยู่บนสุด)
+  - มี **Session Summary Block**: `Total Round`, `Win / Lose` (Win Rate %), `Wagered`, `Profit`, `Vault`, `Current Balance` และ `Best Win / Lose` streak
+- **🛡️ Server Safety**: ตรวจสอบ/จำกัดพารามิเตอร์ฝั่ง server (rounds, chance 0.01–98%, bet clamp ตาม minimum ของแต่ละสกุลเงิน, หยุดอัตโนมัติเมื่อต่ำกว่า minimum)
 
 ## 🔧 Troubleshooting
 
@@ -126,8 +153,6 @@ tail -f ~/dice-lab/logs/service/current
 - ไม่มี session persistence — `rolls` อยู่ใน memory เท่านั้น
 - รีบูตมือถือแล้ว service จะกลับมาเมื่อเปิดแอป Termux (ลง **Termux:Boot**
   เพื่อให้ขึ้นเอง) และควรตั้ง Battery ของ Termux = Unrestricted
-- `deploy/publish.sh` / `deploy/lightsail-setup.sh` เป็นของดีไซน์เก่า **อย่ารัน**
-  (ตัวหลังจะเขียน Caddyfile ทับให้ชี้ `127.0.0.1`)
 
 ---
 
