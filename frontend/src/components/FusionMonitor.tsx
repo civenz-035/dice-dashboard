@@ -4,10 +4,21 @@ import {
   type FusionRoll,
   type FusionState,
   FUSION_SYNC_EVENT,
+  LIVE_BALANCES_SYNC_EVENT,
+  LIVE_CREDS_SYNC_EVENT,
+  allowedLossesFor,
   createFusionState,
   fmtMoney,
   fusionTotalPnl,
   loadFusionConfig,
+  loadLiveApiKey,
+  loadLiveBalances,
+  loadLiveRounds,
+  parseCurrencyPresets,
+  saveFusionConfig,
+  saveFusionConfigToEnv,
+  saveLiveBalances,
+  saveSimSession,
   stepFusion,
   syncFusionConfigFromEnv,
 } from '../lib/fusion'
@@ -35,16 +46,10 @@ type LiveRoll = {
   balance: number
   vault?: number
   mode?: 'WAGER' | 'PROFIT'
+  conLoss?: number
   betId?: string
   nonce?: number
 }
-
-type LiveStatus = {
-  connected?: boolean
-  balance?: number
-  latency?: number
-  error?: string
-} | null
 
 type LiveMeta = {
   startBalance: number
@@ -56,6 +61,10 @@ type LiveMeta = {
   reason?: string | null
   vaultTotal?: number
   nextBet?: number
+  chance?: number
+  lossMul?: number
+  allowedLosses?: number
+  consecutiveLosses?: number
   currentMode?: 'WAGER' | 'PROFIT'
 }
 
@@ -112,34 +121,61 @@ const buildLiveState = (cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]): F
   s.reason = meta.reason ?? null
   s.mode = meta.currentMode ?? (rolls.length ? (rolls[rolls.length - 1].mode ?? 'PROFIT') : s.mode)
   s.nextBet = meta.nextBet ?? (rolls.length ? rolls[rolls.length - 1].bet : cfg.minBet)
+  if (typeof meta.chance === 'number' && meta.chance > 0) {
+    s.chance = meta.chance
+  } else if (rolls.length) {
+    s.chance = rolls[rolls.length - 1].chance
+  }
 
   let peak = start
-  rolls.forEach((r) => {
-    if (r.won) s.wins += 1
-    else s.losses += 1
+  let runningConLoss = 0
+  const mapped: FusionRoll[] = rolls.map((r) => {
+    const rollConLoss =
+      typeof r.conLoss === 'number'
+        ? r.conLoss
+        : r.won
+          ? runningConLoss
+          : runningConLoss + 1
+    if (r.won) {
+      s.wins += 1
+      runningConLoss = 0
+    } else {
+      s.losses += 1
+      runningConLoss += 1
+    }
     s.wagered += r.bet
     const eq = r.balance + (r.vault ?? 0)
     peak = Math.max(peak, eq)
     const dd = peak > 0 ? ((peak - eq) / peak) * 100 : 0
     s.maxDrawdown = Math.max(s.maxDrawdown, dd)
+    return {
+      id: ++liveRollId,
+      round: r.round,
+      roll: r.roll,
+      chance: r.chance,
+      win: r.won,
+      bet: r.bet,
+      payout: r.bet > 0 && r.pnl > 0 ? 1 + r.pnl / r.bet : 0,
+      pnl: r.pnl,
+      balance: r.balance,
+      vault: r.vault ?? 0,
+      mode: r.mode ?? 'PROFIT',
+      conLoss: rollConLoss,
+      betId: r.betId || undefined,
+      nonce: r.nonce || undefined,
+    }
   })
   s.peak = peak
-
-  const mapped: FusionRoll[] = rolls.map((r) => ({
-    id: ++liveRollId,
-    round: r.round,
-    roll: r.roll,
-    chance: r.chance,
-    win: r.won,
-    bet: r.bet,
-    payout: r.bet > 0 && r.pnl > 0 ? 1 + r.pnl / r.bet : 0,
-    pnl: r.pnl,
-    balance: r.balance,
-    vault: r.vault ?? 0,
-    mode: r.mode ?? 'PROFIT',
-    betId: r.betId || undefined,
-    nonce: r.nonce || undefined,
-  }))
+  s.consecutiveLosses =
+    typeof meta.consecutiveLosses === 'number' ? meta.consecutiveLosses : runningConLoss
+  if (typeof meta.lossMul === 'number' && meta.lossMul > 0) {
+    s.lossMul = meta.lossMul
+  }
+  if (typeof meta.allowedLosses === 'number' && meta.allowedLosses > 0) {
+    s.allowedLosses = meta.allowedLosses
+  } else if (cfg.autoCalAllowedLoss && s.chance > 0) {
+    s.allowedLosses = allowedLossesFor(s.chance, cfg.riskAlpha)
+  }
   s.lastRoll = mapped.length ? mapped[mapped.length - 1] : null
   s.rolls = [...mapped].reverse().slice(0, 60)
   return s
@@ -174,6 +210,21 @@ const RollDetailCard = ({
     },
     { label: 'Balance', value: `${fmtMoney(roll.balance)} ${currency}` },
     { label: 'Equity', value: `${fmtMoney(roll.balance + roll.vault)} ${currency}` },
+    ...(roll.conLoss !== undefined
+      ? [
+          roll.win
+            ? {
+                label: 'Cycle Step',
+                value: `#${roll.conLoss + 1} (${roll.conLoss} losses)`,
+                tone: 'text-emerald-400',
+              }
+            : {
+                label: 'Con. Loss',
+                value: `${roll.conLoss}`,
+                tone: 'text-red-400',
+              },
+        ]
+      : []),
   ]
 
   return (
@@ -250,7 +301,9 @@ const RollDetailCard = ({
   )
 }
 
-const FusionMonitor = () => {
+const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
+  const isActiveRef = useRef(isActive)
+  isActiveRef.current = isActive
   const [config, setConfig] = useState<FusionConfig>(() => loadFusionConfig())
   const [status, setStatus] = useState<Status>('stopped')
   const [state, setState] = useState<FusionState>(() => createFusionState(loadFusionConfig()))
@@ -262,19 +315,25 @@ const FusionMonitor = () => {
   const [detailRoll, setDetailRoll] = useState<FusionRoll | null>(null)
   const [visibility, setVisibility] = useState<MetricVisibility>(() => loadMetricVisibility())
 
-  // Live API state — the key lives in memory only, never in storage.
+  // Live API state — key + liveRounds are configured in Fusion -> Live (localStorage).
   const apiReady = useApiReady()
-  const [apiKey, setApiKey] = useState('')
-  const [liveStatus, setLiveStatus] = useState<LiveStatus>(null)
-  const [checking, setChecking] = useState(false)
+  const [apiKey, setApiKey] = useState(() => loadLiveApiKey())
   const [runningLive, setRunningLive] = useState(false)
   const [liveError, setLiveError] = useState<string | null>(null)
   const [liveCurrency, setLiveCurrency] = useState<string | null>(null)
-  const [liveRounds, setLiveRounds] = useState(() => config.maxRounds || 10)
+  const [liveRounds, setLiveRounds] = useState(() => loadLiveRounds(config.maxRounds || 10))
+  const [liveBalances, setLiveBalances] = useState<Record<string, number>>(() => loadLiveBalances())
+  const [refreshingBalance, setRefreshingBalance] = useState(false)
+  const [currencyMenuOpen, setCurrencyMenuOpen] = useState(false)
+  const [currencySearch, setCurrencySearch] = useState('')
+  const [chartHoverIdx, setChartHoverIdx] = useState<number | null>(null)
 
   const timerRef = useRef<ReturnType<typeof setInterval> | number | null>(null)
   const chartRef = useRef<HTMLDivElement | null>(null)
+  const currencyDropdownRef = useRef<HTMLDivElement | null>(null)
   const simRef = useRef<FusionState>(createFusionState(config))
+  const simWinStreakRef = useRef(0)
+  const simMaxWinStreakRef = useRef(0)
   const configRef = useRef<FusionConfig>(config)
   const statusRef = useRef<Status>('stopped')
   const speedRef = useRef(speed)
@@ -307,6 +366,34 @@ const FusionMonitor = () => {
   const publish = () => {
     const s = simRef.current
     setState({ ...s, equity: [...s.equity], rolls: [...s.rolls] })
+    if (modeRef.current === 'sim' && s.round > 0) {
+      const cfg = configRef.current
+      saveSimSession({
+        status: statusRef.current,
+        totalRounds: s.round,
+        wins: s.wins,
+        losses: s.losses,
+        wagered: s.wagered,
+        profit: fusionTotalPnl(s, cfg),
+        vault: s.vault,
+        currentBalance: s.balance,
+        maxWinStreak: simMaxWinStreakRef.current,
+        maxLossStreak: s.maxLossStreak,
+        rolls: s.rolls.map((r) => ({
+          id: `sim-${r.id}-${r.round}`,
+          timestamp: new Date().toISOString(),
+          round: r.round,
+          bet: r.bet,
+          chance: r.chance,
+          multiplier: r.payout,
+          won: r.win,
+          pnl: r.pnl,
+          balance: r.balance,
+          vault: r.vault,
+          mode: r.mode,
+        })),
+      })
+    }
   }
 
   // Keep the monitor on config/fusion.env: sync once on mount, then whenever
@@ -318,15 +405,39 @@ const FusionMonitor = () => {
       const fresh = loadFusionConfig()
       configRef.current = fresh
       setConfig(fresh)
-      setLiveRounds(fresh.maxRounds || 10)
+      setLiveRounds(loadLiveRounds(fresh.maxRounds || 10))
       simRef.current = createFusionState(fresh)
       publish()
+    }
+    const syncCreds = () => {
+      setApiKey(loadLiveApiKey())
+      setLiveRounds(loadLiveRounds(configRef.current.maxRounds || 10))
+    }
+    const syncBalances = (ev: Event) => {
+      const detail = (ev as CustomEvent<Record<string, number>>).detail
+      setLiveBalances(detail ?? loadLiveBalances())
+    }
+    const handleOutsideClick = (ev: MouseEvent) => {
+      if (
+        currencyDropdownRef.current &&
+        !currencyDropdownRef.current.contains(ev.target as Node)
+      ) {
+        setCurrencyMenuOpen(false)
+      }
     }
     void syncFusionConfigFromEnv().then((source) => {
       if (source) apply()
     })
     window.addEventListener(FUSION_SYNC_EVENT, apply)
-    return () => window.removeEventListener(FUSION_SYNC_EVENT, apply)
+    window.addEventListener(LIVE_CREDS_SYNC_EVENT, syncCreds)
+    window.addEventListener(LIVE_BALANCES_SYNC_EVENT, syncBalances)
+    document.addEventListener('mousedown', handleOutsideClick)
+    return () => {
+      window.removeEventListener(FUSION_SYNC_EVENT, apply)
+      window.removeEventListener(LIVE_CREDS_SYNC_EVENT, syncCreds)
+      window.removeEventListener(LIVE_BALANCES_SYNC_EVENT, syncBalances)
+      document.removeEventListener('mousedown', handleOutsideClick)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -343,41 +454,21 @@ const FusionMonitor = () => {
     const s = simRef.current
     const cfg = configRef.current
     const reason = stepFusion(s, cfg)
+    if (s.lastRoll) {
+      if (s.lastRoll.win) {
+        simWinStreakRef.current += 1
+        if (simWinStreakRef.current > simMaxWinStreakRef.current) {
+          simMaxWinStreakRef.current = simWinStreakRef.current
+        }
+      } else {
+        simWinStreakRef.current = 0
+      }
+    }
     if (reason) {
       finish(reason)
       return
     }
     if (stopOnHitRef.current && s.lastRoll?.win) finish('stop on hit')
-    
-    // Record the bet in history for SIM mode
-    if (modeRef.current === 'sim' && s.lastRoll) {
-      const betRecord = {
-        id: `sim-${s.lastRoll.id}`,
-        timestamp: new Date().toISOString().replace("+00:00", "Z"),
-        mode: "SIM",
-        balance: s.lastRoll.balance,
-        bet: s.lastRoll.bet,
-        chance: s.lastRoll.chance,
-        multiplier: s.lastRoll.payout,
-        round: s.lastRoll.round,
-        won: s.lastRoll.win,
-        pnl: s.lastRoll.pnl,
-        vault: s.lastRoll.vault,
-        note: `Round ${s.lastRoll.round} in ${s.lastRoll.mode} mode`,
-        sessionId: cfg.sessionId,
-        sessionStart: cfg.sessionStart,
-        lastActive: new Date().toISOString().replace("+00:00", "Z")
-      };
-      
-      // Send bet record to backend for storage
-      fetch('/api/fusion/history', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(betRecord)
-      }).catch(error => {
-        console.error('Failed to save bet record to history:', error);
-      });
-    }
   }, [finish])
 
   const startTimer = useCallback(() => {
@@ -415,20 +506,25 @@ const FusionMonitor = () => {
 
   const startSim = useCallback(async () => {
     try {
-      console.log('[FusionMonitor] Starting SIM...')
-      // Re-read the SSOT file so SIM always runs the values saved in fusion.env.
-      const source = await syncFusionConfigFromEnv(true)
+      clearTimer()
+      clearLivePoll()
+      // Re-read the SSOT file with a short timeout so a slow/offline backend never blocks Start/Restart.
+      const source = await Promise.race([
+        syncFusionConfigFromEnv(true),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+      ])
       const fresh = source?.config ?? loadFusionConfig()
       configRef.current = fresh
       setConfig(fresh)
       setLiveRounds(fresh.maxRounds || 10)
       replayRef.current = null
+      simWinStreakRef.current = 0
+      simMaxWinStreakRef.current = 0
       simRef.current = createFusionState(fresh)
       statusRef.current = 'running'
       setStatus('running')
       publish()
       startTimer()
-      console.log('[FusionMonitor] SIM started successfully')
     } catch (err) {
       console.error('[FusionMonitor] Failed to start SIM:', err)
       statusRef.current = 'stopped'
@@ -455,9 +551,17 @@ const FusionMonitor = () => {
     replayRef.current = null
     if (modeRef.current === 'live' && liveJobIdRef.current) {
       const jobId = liveJobIdRef.current
-      void postJson(`/api/fusion/live/stop/${jobId}`, {}).catch(() => {})
       simRef.current.reason = 'stopping...'
       publish()
+      void postJson(`/api/fusion/live/stop/${jobId}`, {}).catch(() => {
+        liveJobIdRef.current = null
+        clearLivePoll()
+        setRunningLive(false)
+        statusRef.current = 'finished'
+        setStatus('finished')
+        simRef.current.reason = 'manual stop'
+        publish()
+      })
       return
     }
     statusRef.current = 'finished'
@@ -503,40 +607,6 @@ const FusionMonitor = () => {
     }
   }
 
-  const checkLive = async () => {
-    if (!apiReady) {
-      setLiveStatus({
-        error:
-          'เว็บนี้ไม่มี backend (/api/health) — เปิดผ่าน https://54-206-224-8.sslip.io ' +
-          'หรือรัน launcher ในเครื่องแล้วเข้า http://localhost:3000',
-      })
-      return
-    }
-    if (!apiKey.trim()) {
-      setLiveStatus({ error: 'Enter your Stake API key' })
-      return
-    }
-    const cfg = configRef.current
-    setChecking(true)
-    setLiveStatus(null)
-    try {
-      const data = await postJson('/api/fusion/live/status', {
-        apiKey,
-        currency: cfg.currency ?? 'pol',
-        baseUrl: cfg.baseUrl ?? 'https://stake.bz',
-      })
-      if (data.ok) {
-        setLiveStatus({ connected: true, balance: data.balance, latency: data.latency })
-      } else {
-        setLiveStatus({ error: data.error })
-      }
-    } catch (e) {
-      setLiveStatus({ error: e instanceof Error ? e.message : 'Connection failed' })
-    } finally {
-      setChecking(false)
-    }
-  }
-
   const pollLiveJob = useCallback((jobId: string, cfg: FusionConfig) => {
     const step = async () => {
       if (liveJobIdRef.current !== jobId) return
@@ -566,16 +636,19 @@ const FusionMonitor = () => {
               reason: data.reason ?? null,
               vaultTotal: data.vault ?? 0,
               nextBet: data.nextBet ?? cfg.minBet,
+              chance: typeof data.chance === 'number' && data.chance > 0 ? data.chance : undefined,
+              lossMul: typeof data.lossMul === 'number' && data.lossMul > 0 ? data.lossMul : undefined,
+              allowedLosses:
+                typeof data.allowedLosses === 'number' && data.allowedLosses > 0
+                  ? data.allowedLosses
+                  : undefined,
+              consecutiveLosses:
+                typeof data.consecutiveLosses === 'number' ? data.consecutiveLosses : undefined,
               currentMode: data.currentMode ?? (cfg.mainMode === 1 ? 'WAGER' : 'PROFIT'),
             },
             liveRollsRef.current,
           )
           publish()
-          setLiveStatus((prev) => ({
-            ...prev,
-            connected: true,
-            balance: data.apiBalance ?? data.balance,
-          }))
         }
         if (data.currency) setLiveCurrency(String(data.currency))
 
@@ -606,13 +679,77 @@ const FusionMonitor = () => {
     void step()
   }, [])
 
+  const refreshLiveBalance = async (targetCurrency?: string) => {
+    if (!apiReady) {
+      setLiveError('ไม่พบ backend (/api/health) — ไม่สามารถดึง balance จาก API ได้')
+      return
+    }
+    if (!apiKey.trim()) {
+      setLiveError('กรุณาตั้งค่า Stake API key ที่แท็บ 💎 Fusion → 💻 Live setting ก่อน')
+      return
+    }
+    const activeCur = (targetCurrency || configRef.current.currency || 'pol').toLowerCase()
+    setRefreshingBalance(true)
+    setLiveError(null)
+    try {
+      const res = await fetch('/api/fusion/live/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiKey,
+          currency: activeCur,
+          baseUrl: configRef.current.baseUrl || 'https://stake.bz',
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data?.ok) {
+        setLiveError(data?.error || `HTTP ${res.status}`)
+        return
+      }
+      if (data.balances && typeof data.balances === 'object') {
+        const bals = data.balances as Record<string, number>
+        setLiveBalances(bals)
+        saveLiveBalances(bals)
+      }
+      if (!runningLive && typeof data.balance === 'number' && !Number.isNaN(data.balance)) {
+        simRef.current.balance = data.balance
+        simRef.current.sessionStart = data.balance
+        simRef.current.originalCycleBalance = data.balance
+        setLiveCurrency(activeCur)
+        publish()
+      }
+    } catch (e: any) {
+      setLiveError(e?.message || 'Failed to refresh balance')
+    } finally {
+      setRefreshingBalance(false)
+    }
+  }
+
+  const selectLiveCurrency = (nextCode: string) => {
+    const code = nextCode.toLowerCase()
+    const nextCfg: FusionConfig = { ...configRef.current, currency: code }
+    configRef.current = nextCfg
+    setConfig(nextCfg)
+    setLiveCurrency(code)
+    saveFusionConfig(nextCfg)
+    void saveFusionConfigToEnv(nextCfg)
+    if (!runningLive && liveBalances[code] !== undefined) {
+      simRef.current.balance = liveBalances[code]
+      simRef.current.sessionStart = liveBalances[code]
+      simRef.current.originalCycleBalance = liveBalances[code]
+      publish()
+    }
+    setCurrencyMenuOpen(false)
+    setCurrencySearch('')
+  }
+
   const runLive = async () => {
     if (!apiReady) {
       setLiveError('LIVE ต้องต่อกับ backend (FastAPI) แต่เว็บนี้ไม่พบ /api/health — ใช้โหมดจำลอง (SIM) ได้เต็มที่')
       return
     }
     if (!apiKey.trim()) {
-      setLiveStatus({ error: 'Enter your Stake API key' })
+      setLiveError('กรุณาตั้งค่า Stake API key ที่แท็บ 💎 Fusion → 🔴 Live ก่อนเริ่ม')
       return
     }
     // Re-read config/fusion.env right before betting so LIVE is guaranteed to
@@ -787,6 +924,7 @@ const FusionMonitor = () => {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!isActiveRef.current) return
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
 
@@ -1045,23 +1183,105 @@ const FusionMonitor = () => {
             </button>
           </div>
 
-          <div className="flex items-center gap-0.5 bg-background border border-border rounded-lg p-0.5 shrink-0">
-            <span className="text-[10px] text-muted px-1.5 hidden sm:inline">Speed</span>
-            {[1, 2, 5, 10].map((s) => (
+          {mode === 'sim' ? (
+            <div className="flex items-center gap-0.5 bg-background border border-border rounded-lg p-0.5 shrink-0">
+              <span className="text-[10px] text-muted px-1.5 hidden sm:inline">Speed</span>
+              {[1, 2, 5, 10].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSpeed(s)}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-bold transition-colors ${
+                    speed === s
+                      ? 'bg-accent text-white'
+                      : 'text-muted hover:text-text'
+                  }`}
+                >
+                  {s}x
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 shrink-0 relative" ref={currencyDropdownRef}>
               <button
-                key={s}
                 type="button"
-                onClick={() => setSpeed(s)}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-bold transition-colors ${
-                  speed === s
-                    ? 'bg-accent text-white'
-                    : 'text-muted hover:text-text'
-                }`}
+                onClick={() => setCurrencyMenuOpen((o) => !o)}
+                className="flex items-center gap-2 bg-background border border-border hover:border-accent/60 rounded-full pl-2 pr-2.5 py-1 transition-colors"
+                title="Select active currency"
               >
-                {s}x
+                <span className="w-5 h-5 rounded-full bg-accent/20 border border-accent/40 text-accent text-[9px] font-bold flex items-center justify-center uppercase">
+                  {currency.slice(0, 3)}
+                </span>
+                <span className={`font-mono text-xs font-bold ${balanceTone}`}>
+                  {fmtMoney(state.balance)}
+                </span>
+                <span className="text-[10px] font-mono text-muted uppercase">{currency}</span>
+                <span className="text-[9px] text-muted">▾</span>
               </button>
-            ))}
-          </div>
+
+              <button
+                type="button"
+                onClick={() => void refreshLiveBalance()}
+                disabled={refreshingBalance || runningLive}
+                title="Refresh real balance from API"
+                className="px-2.5 py-1 rounded-full text-xs font-medium bg-background border border-border text-muted hover:text-text hover:border-accent/50 disabled:opacity-40 transition-colors flex items-center gap-1"
+              >
+                <span className={refreshingBalance ? 'inline-block animate-spin' : ''}>↻</span>
+                <span className="hidden sm:inline text-[11px]">
+                  {refreshingBalance ? 'Syncing…' : 'Refresh'}
+                </span>
+              </button>
+
+              {currencyMenuOpen && (
+                <div className="absolute right-0 top-full mt-1.5 w-64 bg-surface border border-border rounded-xl shadow-2xl p-2 z-50">
+                  <input
+                    type="text"
+                    value={currencySearch}
+                    onChange={(e) => setCurrencySearch(e.target.value)}
+                    placeholder="Search Currencies"
+                    className="w-full bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-text placeholder:text-muted focus:border-accent focus:outline-none mb-1.5"
+                    autoFocus
+                  />
+                  <div className="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-border/40">
+                    {parseCurrencyPresets(cfg.currencyPresets)
+                      .filter((c) => c.includes(currencySearch.trim().toLowerCase()))
+                      .map((code) => {
+                        const upper = code.toUpperCase()
+                        const isSelected = code === currency.toLowerCase()
+                        const bal =
+                          liveBalances[code] !== undefined
+                            ? liveBalances[code]
+                            : isSelected
+                              ? state.balance
+                              : 0
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => selectLiveCurrency(code)}
+                            className={`w-full flex items-center justify-between px-2 py-2 rounded-lg text-left transition-colors ${
+                              isSelected
+                                ? 'bg-accent/15 text-text'
+                                : 'hover:bg-white/[0.04] text-text'
+                            }`}
+                          >
+                            <span className="font-mono text-xs font-semibold">
+                              {upper === 'THB' ? `THB ${bal.toFixed(2)}` : bal.toFixed(8)}
+                            </span>
+                            <span className="flex items-center gap-1.5">
+                              <span className="w-4 h-4 rounded-full bg-accent/20 text-accent text-[8px] font-bold flex items-center justify-center uppercase">
+                                {upper.slice(0, 2)}
+                              </span>
+                              <span className="font-mono text-xs font-bold">{upper}</span>
+                            </span>
+                          </button>
+                        )
+                      })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Thin Progress Bar */}
@@ -1077,60 +1297,15 @@ const FusionMonitor = () => {
 
       {/* ================= SCROLLABLE WORKSPACE ================= */}
       <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-2 pr-0.5">
-        {/* LIVE API BAR */}
-        {mode === 'live' && (
-          <div className="bg-surface border border-border rounded-xl p-2.5 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-bold text-red-400">🔴 LIVE</span>
-            <span
-              className={`text-[11px] font-mono ${apiReady ? 'text-emerald-400' : 'text-amber-300'}`}
-              title={apiReady ? '/api/health OK' : '/api/health ไม่ตอบ'}
-            >
-              {apiReady ? '● API OK' : '● Offline'}
-            </span>
+        {/* LIVE STATUS / ERROR BANNER (credentials live in Fusion -> Live tab) */}
+        {mode === 'live' && (!apiReady || liveError) && (
+          <div className="bg-surface border border-border rounded-xl px-3 py-2 flex flex-wrap items-center gap-2 text-[11px]">
             {!apiReady && (
-              <span className="text-[11px] text-amber-300 basis-full">
+              <span className="text-amber-300">
                 ไม่พบ backend (/api/health) — LIVE ต้องต่อ FastAPI จึงปิดปุ่มไว้ (SIM ใช้ได้ปกติ)
               </span>
             )}
-            <input
-              id="live-stake-api-key"
-              name="stakeApiKey"
-              type="password"
-              placeholder="Stake API key (memory only)"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              className="flex-1 min-w-[160px] bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-text focus:border-accent focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={checkLive}
-              disabled={checking || !apiKey.trim() || !apiReady}
-              className="px-2.5 py-1.5 rounded-lg text-xs bg-card border border-border text-text hover:border-accent disabled:opacity-40 transition-colors"
-            >
-              {checking ? 'Checking…' : '🔌 Check'}
-            </button>
-            <select
-              aria-label="Live rounds limit"
-              value={liveRounds}
-              onChange={(e) => setLiveRounds(Number(e.target.value))}
-              className="bg-background border border-border rounded-lg px-2 py-1.5 text-xs text-text focus:border-accent focus:outline-none"
-            >
-              {[5, 10, 25, 50, 100, 500, ...(config.maxRounds > 0 && ![5, 10, 25, 50, 100, 500].includes(config.maxRounds) ? [config.maxRounds] : [])].map((n) => (
-                <option key={n} value={n}>
-                  {n} rounds{n === config.maxRounds ? ' (cfg)' : ''}
-                </option>
-              ))}
-            </select>
-            {liveStatus &&
-              (liveStatus.connected ? (
-                <span className="text-[11px] font-mono text-emerald-400">
-                  ✅ {fmtMoney(liveStatus.balance ?? 0)} {currency}
-                  {liveStatus.latency != null ? ` · ${liveStatus.latency}ms` : ''}
-                </span>
-              ) : (
-                <span className="text-[11px] text-red-400 break-words">❌ {liveStatus.error}</span>
-              ))}
-            {liveError && <span className="text-[11px] text-red-400 basis-full">❌ {liveError}</span>}
+            {liveError && <span className="text-red-400">❌ {liveError}</span>}
           </div>
         )}
 
@@ -1322,7 +1497,22 @@ const FusionMonitor = () => {
               </div>
             </div>
 
-            <div className="relative flex-1 min-h-[160px] bg-background/70 border border-border rounded-lg overflow-hidden">
+            <div
+              className="relative flex-1 min-h-[160px] bg-background/70 border border-border rounded-lg overflow-hidden select-none touch-pan-y cursor-crosshair"
+              onPointerMove={(e) => {
+                if (equity.length <= 1) return
+                const rect = e.currentTarget.getBoundingClientRect()
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)))
+                setChartHoverIdx(Math.round(ratio * (equity.length - 1)))
+              }}
+              onPointerDown={(e) => {
+                if (equity.length <= 1) return
+                const rect = e.currentTarget.getBoundingClientRect()
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)))
+                setChartHoverIdx(Math.round(ratio * (equity.length - 1)))
+              }}
+              onPointerLeave={() => setChartHoverIdx(null)}
+            >
               <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
                 {[0, 20, 40, 60, 80, 100].map((y) => (
                   <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="rgba(148,163,184,0.12)" strokeWidth="0.25" />
@@ -1359,7 +1549,7 @@ const FusionMonitor = () => {
                   />
                   <div
                     className="absolute right-1.5 -translate-y-1/2 pointer-events-none"
-                    style={{ top: `${nowY}%` }}
+                    style={{ top: `${Math.max(10, Math.min(90, nowY))}%` }}
                   >
                     <span
                       className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-background/90 border ${
@@ -1371,6 +1561,41 @@ const FusionMonitor = () => {
                       {fmtMoney(equityTotal)}
                     </span>
                   </div>
+                  {chartHoverIdx !== null && equity[chartHoverIdx] !== undefined && (() => {
+                    const hv = equity[chartHoverIdx]
+                    const hx = (chartHoverIdx / Math.max(1, equity.length - 1)) * 100
+                    const hy = Math.max(0, Math.min(100, 100 - ((hv - minEq) / span) * 100))
+                    const hpnl = hv - baseline
+                    return (
+                      <>
+                        <div
+                          className="absolute inset-y-0 border-l border-accent/70 pointer-events-none"
+                          style={{ left: `${hx}%` }}
+                        />
+                        <div
+                          className="absolute w-2.5 h-2.5 rounded-full bg-accent border-2 border-background -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+                          style={{ left: `${hx}%`, top: `${hy}%` }}
+                        />
+                        <div
+                          className="absolute top-1.5 pointer-events-none z-10 px-2 py-1 rounded-md bg-gray-950/95 border border-border shadow-lg text-[10px] font-mono whitespace-nowrap"
+                          style={{
+                            left: hx > 65 ? undefined : `${Math.max(2, hx)}%`,
+                            right: hx > 65 ? `${Math.max(2, 100 - hx)}%` : undefined,
+                          }}
+                        >
+                          <div className="text-muted">
+                            {chartHoverIdx === 0 ? 'Start' : `Round #${chartHoverIdx}`}
+                          </div>
+                          <div className="font-bold text-text">
+                            {fmtMoney(hv)} {currency}
+                          </div>
+                          <div className={hpnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                            {hpnl >= 0 ? '+' : '-'}{fmtMoney(Math.abs(hpnl))}
+                          </div>
+                        </div>
+                      </>
+                    )
+                  })()}
                   <div className="absolute left-1.5 top-1.5 pointer-events-none text-[9px] font-mono text-muted bg-background/75 px-1 rounded">
                     {fmtMoney(maxEq)}
                   </div>
@@ -1382,7 +1607,7 @@ const FusionMonitor = () => {
               {equity.length <= 1 && (
                 <div className="absolute inset-0 grid place-items-center text-xs text-muted px-4 text-center">
                   {mode === 'live'
-                    ? 'กรอก API key แล้วกด 🚀 Run Live เพื่อเดิมพันจริง'
+                    ? 'ตั้งค่า API key ที่แท็บ Fusion → Live แล้วกด 🚀 Run Live'
                     : 'กด ▶ Start เพื่อเริ่มจำลอง Fusion Bot'}
                 </div>
               )}

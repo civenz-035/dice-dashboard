@@ -123,7 +123,10 @@ The production site is **<https://32-236-222-3.sslip.io>** (Lightsail box
   phone is asleep, Termux was killed, or Tailscale dropped.
 - Frontend deploy = `npm run build` + copy `dist/` to `/var/www/dice` (see
   `docs/DEPLOY_LIGHTSAIL.md`). Backend deploy = `deploy/termux-setup.sh`
-  (one-time service setup) + `deploy/termux-sync.sh` (code updates).
+  (one-time service setup) + `deploy/termux-sync.sh` (code updates). Or run
+  `bash deploy.sh` from `dice-dashboard/` for the guided split deploy
+  (builds frontend, syncs git, backs up & uploads `dist/` to Lightsail, and
+  optionally runs `deploy/termux-sync.sh` for the phone).
 - The old Amplify project (`master.dch8ar6k6umqb.amplifyapp.com`) and the
   previous Lightsail box (`16-176-110-229.sslip.io`) are **gone**; do not use
   those URLs.
@@ -147,14 +150,13 @@ dice-dashboard/
 ├── start.bat           # double-click wrapper for start.ps1
 ├── start.sh            # one-command launcher (Linux / WSL / macOS)
 ├── start-live-api.sh   # backend only, binds the Tailscale IP (SSOT alias `stakeapi`)
+├── deploy.sh           # guided split deploy: frontend → Lightsail, backend → Termux
 ├── frontend/           # React app
 │   └── src/lib/fusion.ts   # config SSOT + engine math
 ├── backend/
 │   ├── live_api.py     # FastAPI live endpoints + config write-back
 │   └── lambda_functions/  # AWS Lambda variant (unused)
 ├── deploy/
-│   ├── publish.sh           # legacy (build + upload, old box)
-│   ├── lightsail-setup.sh   # legacy (writes a loopback Caddyfile — do NOT run)
 │   ├── termux-setup.sh      # one-time: deps + runit service + boot hook
 │   └── termux-sync.sh       # push backend → phone, restart runit service
 ├── tests/              # Node test suites for the fusion engine

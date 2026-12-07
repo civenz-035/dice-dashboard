@@ -15,7 +15,9 @@ function App() {
       <Header activeTab={activeTab} onTabChange={setActiveTab} />
 
       <main className="flex-1 min-h-0 relative py-2 overflow-hidden">
-        {activeTab === 'monitor' && <LiveMonitor />}
+        <div className={activeTab === 'monitor' ? 'h-full min-h-0' : 'hidden'}>
+          <LiveMonitor isActive={activeTab === 'monitor'} />
+        </div>
         {activeTab === 'fusion' && <FusionPanel />}
         {activeTab === 'history' && <HistoryPanel />}
         {activeTab === 'settings' && <SettingsPanel />}

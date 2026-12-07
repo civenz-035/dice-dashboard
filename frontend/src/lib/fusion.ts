@@ -45,6 +45,7 @@ export type FusionConfig = {
 
   // Optional: Live API settings (not used in simulation)
   currency?: string // pol, trx, usdt, ltc, doge, btc
+  currencyPresets?: string // comma-separated currencies shown in Monitor live dropdown
   baseUrl?: string // https://stake.bz, https://stake.com, ...
   
   // Session history tracking
@@ -120,6 +121,7 @@ export const DEFAULT_FUSION: FusionConfig = {
 
   // Optional live API (not used in simulation, but stored for UI completeness)
   currency: 'pol', // STAKE_CURRENCY
+  currencyPresets: 'usdt,thb,btc,eth,ltc,sol,trx,pol', // STAKE_CURRENCY_PRESETS
   baseUrl: 'https://stake.bz', // STAKE_BASE_URL
   
   // Session history tracking
@@ -129,6 +131,141 @@ export const DEFAULT_FUSION: FusionConfig = {
 }
 
 export const FUSION_KEY = 'dice-lab-fusion-config'
+export const LIVE_API_KEY_STORAGE = 'dice-lab-live-api-key'
+export const LIVE_ROUNDS_STORAGE = 'dice-lab-live-rounds'
+export const LIVE_CREDS_SYNC_EVENT = 'dice-lab-live-creds-sync'
+export const LIVE_BALANCES_STORAGE = 'dice-lab-live-balances'
+export const LIVE_BALANCES_SYNC_EVENT = 'dice-lab-live-balances-sync'
+export const SIM_SESSION_STORAGE = 'dice-lab-sim-session'
+export const SIM_SESSION_SYNC_EVENT = 'dice-lab-sim-session-sync'
+
+export const DEFAULT_CURRENCY_PRESETS = ['usdt', 'thb', 'btc', 'eth', 'ltc', 'sol', 'trx', 'pol']
+
+export function parseCurrencyPresets(raw?: string): string[] {
+  const list = (raw || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+  return list.length > 0 ? Array.from(new Set(list)) : [...DEFAULT_CURRENCY_PRESETS]
+}
+
+export function loadLiveBalances(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(LIVE_BALANCES_STORAGE)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function saveLiveBalances(balances: Record<string, number>): void {
+  try {
+    localStorage.setItem(LIVE_BALANCES_STORAGE, JSON.stringify(balances))
+    window.dispatchEvent(new CustomEvent(LIVE_BALANCES_SYNC_EVENT, { detail: balances }))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export type SimSessionRoll = {
+  id: string
+  timestamp: string
+  round: number
+  bet: number
+  chance: number
+  multiplier: number
+  won: boolean
+  pnl: number
+  balance: number
+  vault: number
+  mode: 'WAGER' | 'PROFIT'
+}
+
+export type SimSessionSnapshot = {
+  status: string
+  totalRounds: number
+  wins: number
+  losses: number
+  wagered: number
+  profit: number
+  vault: number
+  currentBalance: number
+  maxWinStreak: number
+  maxLossStreak: number
+  rolls: SimSessionRoll[]
+}
+
+export function loadSimSession(): SimSessionSnapshot | null {
+  try {
+    const raw = localStorage.getItem(SIM_SESSION_STORAGE)
+    if (!raw) return null
+    return JSON.parse(raw) as SimSessionSnapshot
+  } catch {
+    return null
+  }
+}
+
+export function saveSimSession(snapshot: SimSessionSnapshot): void {
+  try {
+    localStorage.setItem(SIM_SESSION_STORAGE, JSON.stringify(snapshot))
+    window.dispatchEvent(new CustomEvent(SIM_SESSION_SYNC_EVENT, { detail: snapshot }))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearSimSession(): void {
+  try {
+    localStorage.removeItem(SIM_SESSION_STORAGE)
+    window.dispatchEvent(new CustomEvent(SIM_SESSION_SYNC_EVENT, { detail: null }))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadLiveApiKey(): string {
+  try {
+    return localStorage.getItem(LIVE_API_KEY_STORAGE) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function saveLiveApiKey(apiKey: string): void {
+  try {
+    if (apiKey) localStorage.setItem(LIVE_API_KEY_STORAGE, apiKey)
+    else localStorage.removeItem(LIVE_API_KEY_STORAGE)
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(LIVE_CREDS_SYNC_EVENT))
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadLiveRounds(fallback = 10): number {
+  try {
+    const raw = localStorage.getItem(LIVE_ROUNDS_STORAGE)
+    if (!raw) return fallback
+    const n = Number(raw)
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+export function saveLiveRounds(rounds: number): void {
+  try {
+    localStorage.setItem(LIVE_ROUNDS_STORAGE, String(Math.max(1, Math.floor(rounds))))
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(LIVE_CREDS_SYNC_EVENT))
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 export function loadFusionConfig(): FusionConfig {
   try {
@@ -336,6 +473,8 @@ export type FusionRoll = {
   balance: number
   vault: number
   mode: FusionMode
+  /** Consecutive losses (before this win, or including this loss). */
+  conLoss?: number
   /** Present on LIVE rounds recorded by the backend (Stake diceRoll.id). */
   betId?: string
   /** Present on LIVE rounds recorded by the backend (Stake nonce). */
@@ -392,7 +531,7 @@ export function createFusionState(cfg: FusionConfig): FusionState {
     profitCycleStart: cfg.startBalance,
 
     mode: cfg.mainMode === 1 ? 'WAGER' : 'PROFIT',
-    chance: cfg.mainMode === 1 ? cfg.wagerChance : cfg.autoChance ? cfg.chanceMin : cfg.chanceFixed,
+    chance: cfg.mainMode === 1 ? cfg.wagerChance : cfg.autoChance ? randomChance(cfg) : cfg.chanceFixed,
     nextBet: cfg.minBet,
     baseBet: cfg.minBet,
     divisor: 1,
@@ -425,7 +564,7 @@ export function createFusionState(cfg: FusionConfig): FusionState {
       : Math.max(cfg.manualBaseBet, cfg.minBet)
     s.nextBet = s.wagerBaseBet
   } else {
-    updateBase(s, cfg)
+    updateBase(s, cfg, s.chance)
     s.nextBet = Math.max(s.baseBet, cfg.minBet)
   }
 
@@ -517,34 +656,6 @@ export function stepFusion(s: FusionState, cfg: FusionConfig): string | null {
   s.balance += pnl
   s.wagered += bet
 
-  // Create bet record for history
-  const betRecord = {
-    id: `sim-${++rollId}`,
-    timestamp: new Date().toISOString().replace("+00:00", "Z"),
-    mode: "SIM",
-    balance: s.balance,
-    bet: bet,
-    chance: chance,
-    multiplier: payout,
-    round: s.round,
-    won: win,
-    pnl: pnl,
-    vault: s.vault,
-    note: `Round ${s.round} in ${s.mode} mode`,
-    sessionId: cfg.sessionId,
-    sessionStart: cfg.sessionStart,
-    lastActive: new Date().toISOString().replace("+00:00", "Z")
-  };
-  
-  // Send bet record to backend for storage
-  fetch('/api/fusion/history', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(betRecord)
-  }).catch(error => {
-    console.error('Failed to save bet record to history:', error);
-  });
-  
   // Create roll entry for the UI
   const record: FusionRoll = {
     id: ++rollId,
@@ -558,6 +669,7 @@ export function stepFusion(s: FusionState, cfg: FusionConfig): string | null {
     balance: s.balance,
     vault: s.vault,
     mode: s.mode,
+    conLoss: win ? s.consecutiveLosses : s.consecutiveLosses + 1,
   }
   s.lastRoll = record
   s.rolls = [record, ...s.rolls].slice(0, 60)
@@ -580,8 +692,11 @@ export function stepFusion(s: FusionState, cfg: FusionConfig): string | null {
         return 'wager target reached'
       }
     } else {
-      if (cfg.autoChance && cfg.randomOnWin) s.chance = randomChance(cfg)
-      else s.chance = cfg.chanceFixed
+      if (cfg.autoChance) {
+        if (cfg.randomOnWin) s.chance = randomChance(cfg)
+      } else {
+        s.chance = cfg.chanceFixed
+      }
 
       updateBase(s, cfg, s.chance)
       s.nextBet = Math.max(s.baseBet, cfg.minBet)
@@ -597,6 +712,7 @@ export function stepFusion(s: FusionState, cfg: FusionConfig): string | null {
         const cp = s.balance - s.originalCycleBalance
         if (cp > 0) {
           separateProfitReset(s, cfg)
+          if (cfg.autoChance && !cfg.randomOnWin) s.chance = randomChance(cfg)
           updateBase(s, cfg, s.chance)
           s.nextBet = Math.max(s.baseBet, cfg.minBet)
         }

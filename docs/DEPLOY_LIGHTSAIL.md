@@ -194,17 +194,9 @@ service is down, or Tailscale is off on the phone. If the first is `200` and the
 second is `502`, Caddy is pointing at the wrong Tailscale IP
 (`sudo cat /etc/caddy/Caddyfile`).
 
-## Do NOT run publish.sh / lightsail-setup.sh anymore
+## Legacy scripts removed (`publish.sh` / `lightsail-setup.sh`)
 
-`deploy/lightsail-setup.sh` was written for the old design (API on the box). It:
-
-- rewrites `/etc/caddy/Caddyfile` with basic auth and a **local** `127.0.0.1:7374`
-  proxy, which removes the Tailscale proxy;
-- starts a box-local `dice-api` whose Stake calls are blocked by Cloudflare;
-- resets the git checkout, throwing away any server-side edit.
-
-Use the frontend-only steps above. If the Caddyfile is ever clobbered, restore
-the `handle /api/*` block that proxies to `100.110.26.16:7374`.
+`deploy/publish.sh` and `deploy/lightsail-setup.sh` were written for the old all-on-the-box design (which overwrote `/etc/caddy/Caddyfile` with a loopback `127.0.0.1:7374` proxy and started a box-local `dice-api` blocked by Cloudflare) and have been removed. Use `bash dice-dashboard/deploy.sh` or the split steps above. If the Caddyfile is ever clobbered, restore the `handle /api/*` block that proxies to `100.110.26.16:7374`.
 
 ## Troubleshooting
 
