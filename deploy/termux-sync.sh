@@ -18,7 +18,7 @@ KEY="${TERMUX_KEY:-$HOME/.ssh/dice-termux}"
 HOST="${TERMUX_HOST:-100.110.26.16}"
 PORT="${TERMUX_PORT:-8022}"
 REMOTE_USER="${TERMUX_USER:-u0_a331}"
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SSH_OPTS=(-p "$PORT" -i "$KEY" -o StrictHostKeyChecking=accept-new)
 TARGET="${REMOTE_USER}@${HOST}"
 
@@ -31,15 +31,10 @@ for arg in "$@"; do
     esac
 done
 
-FILES=(
-    dice-dashboard/backend/live_api.py
-    dice-dashboard/backend/bet_history.py
-    dice-dashboard/backend/requirements.txt
-    lib/stake_api.py
-)
-
 echo "→ copying code to ${TARGET}:~/dice-lab"
-tar -czf - -C "$ROOT" "${FILES[@]}" \
+tar -czf - -C "$ROOT" backend/live_api.py backend/bet_history.py backend/requirements.txt \
+    | ssh "${SSH_OPTS[@]}" "$TARGET" 'mkdir -p ~/dice-lab/dice-dashboard && tar -xzf - -C ~/dice-lab/dice-dashboard'
+tar -czf - -C "$ROOT" lib/stake_api.py \
     | ssh "${SSH_OPTS[@]}" "$TARGET" 'mkdir -p ~/dice-lab && tar -xzf - -C ~/dice-lab'
 
 if [[ "$WITH_CONFIG" -eq 1 ]]; then
