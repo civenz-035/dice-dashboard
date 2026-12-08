@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local config / secrets
+*.env.local
+.env
+.env.*
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Logs / temp
+logs/
+*.log
+*.bak
+
+# Frontend build artifacts
+frontend/node_modules/
+frontend/dist/
