@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "strategies": [
+    {
+      "name": "test",
+      "createdAt": "2026-12-11T02:17:28Z",
+      "updatedAt": "2026-12-11T02:17:28Z",
+      "config": {
+        "startBalance": 2.5,
+        "houseEdge": 1.0,
+        "maxRounds": 20000,
+        "roundDelay": 0.01,
+        "mainMode": 2,
+        "enableVault": true,
+        "autoCalBaseBet": true,
+        "manualBaseBet": 0.00075,
+        "autoCalLossMul": true,
+        "manualLossMul": 1.05,
+        "autoCalAllowedLoss": true,
+        "riskAlpha": 0.001,
+        "allowedLosses": 700,
+        "minBet": 0.001,
+        "wagerChance": 95.0,
+        "wagerBetPct": 2.5,
+        "wagerTarget": 1000.0,
+        "enableWagerTarget": true,
+        "lossCutPct": 4.0,
+        "recoverProfitPct": 1.0,
+        "autoChance": true,
+        "chanceMin": 0.5,
+        "chanceMax": 1.0,
+        "chanceFixed": 2.0,
+        "randomOnWin": false,
+        "randomOnLose": false,
+        "riskBonusPct": 5.0,
+        "stopProfit": 0.2,
+        "stopLoss": 0.0,
+        "stopLossStreak": 0,
+        "currency": "usdt",
+        "currencyPresets": "usdt,thb,btc,eth,ltc,sol,trx,pol",
+        "baseUrl": "https://stake.bz"
+      }
+    }
+  ]
+}
