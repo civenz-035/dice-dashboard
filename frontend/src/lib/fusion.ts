@@ -445,6 +445,34 @@ export function divisorByMul(mul: number, losses: number): number {
   return total
 }
 
+/**
+ * Consecutive losses the capital actually survives at `bet`.
+ * Needed when the bet floor (minBet) is higher than the money-based base bet:
+ * the ladder then costs more than the capital and the theoretical
+ * allowed-losses count can never be reached.
+ */
+export function affordableLosses(
+  bet: number,
+  mul: number,
+  capital: number,
+  cap = 999,
+): number {
+  const limit = Math.max(1, Math.min(cap, 999))
+  if (!(bet > 0) || !(capital > 0)) return 1
+  const step = mul > 1 ? mul : 1
+  const ceiling = capital * (1 + 1e-9)
+  let total = 0
+  let term = bet
+  let n = 0
+  while (n < limit) {
+    total += term
+    if (total > ceiling) break
+    n += 1
+    term *= step
+  }
+  return Math.max(1, n)
+}
+
 export function allowedLossesFor(chancePct: number, alpha: number): number {
   const p = clamp(chancePct / 100, 0.0001, 0.9999)
   const q = 1 - p
@@ -574,9 +602,10 @@ export function createFusionState(cfg: FusionConfig): FusionState {
 function updateBase(s: FusionState, cfg: FusionConfig, activeChance?: number): void {
   const ref = activeChance ?? (cfg.autoChance ? cfg.chanceMin : cfg.chanceFixed)
 
-  s.allowedLosses = cfg.autoCalAllowedLoss
+  const theoretical = cfg.autoCalAllowedLoss
     ? allowedLossesFor(ref, cfg.riskAlpha)
     : cfg.allowedLosses
+  s.allowedLosses = Math.max(1, theoretical)
 
   const useHe = cfg.mainMode === 2
   const effMul = cfg.autoCalLossMul
@@ -589,12 +618,20 @@ function updateBase(s: FusionState, cfg: FusionConfig, activeChance?: number): v
     s.divisor = d
     // Vault mode: use originalCycleBalance (non-vaulted capital); Compound: use current cycle base
     const capitalBase = cfg.enableVault ? s.originalCycleBalance : s.cycleStartBalance
-    s.baseBet = Number.isFinite(d) && d > 0 ? Math.max(capitalBase / d, cfg.minBet) : cfg.minBet
+    const sized = Number.isFinite(d) && d > 0 ? capitalBase / d : cfg.minBet
+    s.baseBet = sized < cfg.minBet ? cfg.minBet : sized
   } else {
     s.baseBet = Math.max(cfg.manualBaseBet, cfg.minBet)
     s.divisor = 1
   }
   if (s.baseBet < cfg.minBet) s.baseBet = cfg.minBet
+
+  // Bet floor (or a manual base bet) can be larger than money-based sizing.
+  // The ladder then costs more than the capital, so the theoretical
+  // allowed-losses count is unreachable — cap it at what the bet can survive.
+  const survivalCapital = cfg.enableVault ? s.balance : s.cycleStartBalance
+  const affordable = affordableLosses(s.baseBet, effMul, survivalCapital, s.allowedLosses)
+  if (affordable < s.allowedLosses) s.allowedLosses = affordable
 }
 
 function separateProfitReset(s: FusionState, cfg: FusionConfig): void {

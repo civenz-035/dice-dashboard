@@ -7,6 +7,7 @@ import {
   LIVE_BALANCES_SYNC_EVENT,
   LIVE_CREDS_SYNC_EVENT,
   allowedLossesFor,
+  affordableLosses,
   createFusionState,
   fmtMoney,
   fusionTotalPnl,
@@ -61,6 +62,7 @@ type LiveMeta = {
   reason?: string | null
   vaultTotal?: number
   nextBet?: number
+  baseBet?: number
   chance?: number
   lossMul?: number
   allowedLosses?: number
@@ -175,6 +177,19 @@ const buildLiveState = (cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]): F
     s.allowedLosses = meta.allowedLosses
   } else if (cfg.autoCalAllowedLoss && s.chance > 0) {
     s.allowedLosses = allowedLossesFor(s.chance, cfg.riskAlpha)
+  }
+  if (typeof meta.baseBet === 'number' && meta.baseBet > 0) {
+    s.baseBet = Math.max(meta.baseBet, cfg.minBet)
+  }
+  // Backstops older backends: never advertise a streak the money cannot survive.
+  if (s.baseBet > 0 && s.allowedLosses > 0) {
+    const survivalCapital = cfg.enableVault ? s.balance : s.cycleStartBalance
+    s.allowedLosses = affordableLosses(
+      s.baseBet,
+      s.lossMul > 1 ? s.lossMul : cfg.manualLossMul,
+      survivalCapital,
+      s.allowedLosses,
+    )
   }
   s.lastRoll = mapped.length ? mapped[mapped.length - 1] : null
   s.rolls = [...mapped].reverse().slice(0, 60)
@@ -301,6 +316,73 @@ const RollDetailCard = ({
   )
 }
 
+type MetricDetailRow = { label: string; value: string; tone?: string }
+
+/** Full (never truncated) breakdown for a KPI card — tap/click the card. */
+const MetricDetailSheet = ({
+  title,
+  icon,
+  rows,
+  note,
+  onClose,
+}: {
+  title: string
+  icon?: string
+  rows: MetricDetailRow[]
+  note?: string
+  onClose: () => void
+}) => (
+  <div
+    className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+    onClick={onClose}
+    role="dialog"
+    aria-modal="true"
+    aria-label={`${title} detail`}
+  >
+    <div
+      className="w-full sm:max-w-sm max-h-[82vh] overflow-y-auto custom-scrollbar bg-gray-950 border-t sm:border border-gray-800 rounded-t-2xl sm:rounded-2xl p-4 shadow-2xl"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-start justify-between gap-2 mb-3">
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-gray-500">Metric detail</div>
+          <div className="flex items-center gap-1.5 mt-0.5">
+            {icon && <span className="text-sm">{icon}</span>}
+            <span className="text-sm font-bold text-white">{title}</span>
+          </div>
+        </div>
+        <button
+          onClick={onClose}
+          className="text-gray-500 hover:text-white p-1 -mt-1 -mr-1"
+          title="Close"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div className="space-y-1">
+        {rows.map((r) => (
+          <div
+            key={r.label}
+            className="flex items-center justify-between gap-3 bg-gray-900/60 border border-gray-800 rounded-lg px-2 py-1.5"
+          >
+            <span className="text-[10px] uppercase tracking-wider text-gray-500 shrink-0">{r.label}</span>
+            <span className={`font-mono text-[11px] font-bold text-right break-all ${r.tone ?? 'text-gray-200'}`}>
+              {r.value}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {note && (
+        <div className="mt-2 rounded-lg border border-gray-800 bg-gray-900/40 px-2 py-1.5 text-[10px] text-gray-400">
+          {note}
+        </div>
+      )}
+    </div>
+  </div>
+)
+
 const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   const isActiveRef = useRef(isActive)
   isActiveRef.current = isActive
@@ -313,6 +395,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   const [expanded, setExpanded] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
   const [detailRoll, setDetailRoll] = useState<FusionRoll | null>(null)
+  const [detailMetric, setDetailMetric] = useState<MetricId | null>(null)
   const [visibility, setVisibility] = useState<MetricVisibility>(() => loadMetricVisibility())
 
   // Live API state — key + liveRounds are configured in Fusion -> Live (localStorage).
@@ -636,6 +719,8 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
               reason: data.reason ?? null,
               vaultTotal: data.vault ?? 0,
               nextBet: data.nextBet ?? cfg.minBet,
+              baseBet:
+                typeof data.baseBet === 'number' && data.baseBet > 0 ? data.baseBet : undefined,
               chance: typeof data.chance === 'number' && data.chance > 0 ? data.chance : undefined,
               lossMul: typeof data.lossMul === 'number' && data.lossMul > 0 ? data.lossMul : undefined,
               allowedLosses:
@@ -1037,6 +1122,189 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   const activeCount = visibleMetrics.length
   const last = state.lastRoll
 
+  // ── per-card full detail (tap/hover a KPI card) ──────────────────
+  const currencyTag = ` ${currency}`
+  const theoreticalLosses = cfg.autoCalAllowedLoss
+    ? allowedLossesFor(state.chance, cfg.riskAlpha)
+    : cfg.allowedLosses
+  const effectiveBet = Math.max(state.baseBet, cfg.minBet)
+  const capitalBase = cfg.enableVault ? state.originalCycleBalance : state.cycleStartBalance
+  const payoutNow = 1 / Math.max(0.0001, state.chance / 100)
+  const metricDetails: Record<MetricId, { rows: MetricDetailRow[]; note?: string }> = {
+    pnl: {
+      rows: [
+        { label: 'P/L', value: `${pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(pnl))}${currencyTag}`, tone: pnl >= 0 ? 'text-green-400' : 'text-red-400' },
+        { label: 'P/L %', value: `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%`, tone: pnlPct >= 0 ? 'text-green-400' : 'text-red-400' },
+        { label: 'Baseline', value: `${fmtMoney(baseline)}${currencyTag}` },
+        { label: 'Balance', value: `${fmtMoney(state.balance)}${currencyTag}` },
+        { label: 'Vault', value: `${fmtMoney(state.vault)}${currencyTag}` },
+        { label: 'Equity (bal+vault)', value: `${fmtMoney(equityTotal)}${currencyTag}` },
+      ],
+    },
+    equity: {
+      rows: [
+        { label: 'Equity (bal+vault)', value: `${fmtMoney(equityTotal)}${currencyTag}` },
+        { label: 'Balance', value: `${fmtMoney(state.balance)}${currencyTag}` },
+        { label: 'Vault', value: `${fmtMoney(state.vault)}${currencyTag}` },
+        { label: 'Mode', value: cfg.enableVault ? 'Vault' : 'Compound' },
+        { label: 'Cycle start', value: `${fmtMoney(state.cycleStartBalance)}${currencyTag}` },
+      ],
+    },
+    vault: {
+      rows: [
+        { label: 'Vault', value: `${fmtMoney(state.vault)}${currencyTag}`, tone: state.vault > 0 ? 'text-green-400' : 'text-gray-400' },
+        { label: 'Working balance', value: `${fmtMoney(state.balance)}${currencyTag}` },
+        { label: 'Capital base', value: `${fmtMoney(state.originalCycleBalance)}${currencyTag}` },
+        { label: 'Vault mode', value: cfg.enableVault ? 'ON' : 'OFF' },
+        { label: 'Equity', value: `${fmtMoney(equityTotal)}${currencyTag}` },
+      ],
+      note: 'โหมด Vault: กำไรที่เกิน capital base จะถูกแยกเข้า vault และไม่ถูกนำไปทบ',
+    },
+    bet: {
+      rows: [
+        { label: 'Next bet', value: `${fmtMoney(state.nextBet)}${currencyTag}`, tone: 'text-cyan-300' },
+        { label: 'Base bet', value: `${fmtMoney(state.baseBet)}${currencyTag}` },
+        { label: 'Min bet', value: `${fmtMoney(cfg.minBet)}${currencyTag}` },
+        { label: 'Loss ×', value: `${state.lossMul.toFixed(4)}×`, tone: 'text-amber-300' },
+        { label: 'Chance', value: `${state.chance.toFixed(2)}%` },
+        { label: 'Payout', value: `${payoutNow.toFixed(2)}×` },
+        { label: 'Mode', value: state.mode },
+      ],
+    },
+    winRate: {
+      rows: [
+        { label: 'Win rate', value: `${winRate.toFixed(2)}%`, tone: winRate >= 50 ? 'text-green-400' : 'text-amber-300' },
+        { label: 'Wins', value: `${state.wins}`, tone: 'text-green-400' },
+        { label: 'Losses', value: `${state.losses}`, tone: 'text-red-400' },
+        { label: 'Rounds', value: `${total}` },
+        { label: 'Max loss streak', value: `${state.maxLossStreak}` },
+      ],
+    },
+    wl: {
+      rows: [
+        { label: 'Wins', value: `${state.wins}`, tone: 'text-green-400' },
+        { label: 'Losses', value: `${state.losses}`, tone: 'text-red-400' },
+        { label: 'Total rounds', value: `${total}` },
+        { label: 'Win rate', value: `${winRate.toFixed(2)}%` },
+        { label: 'Max loss streak', value: `${state.maxLossStreak}` },
+      ],
+    },
+    chance: {
+      rows: [
+        { label: 'Chance', value: `${state.chance.toFixed(2)}%` },
+        { label: 'Win if roll over', value: `${(100 - state.chance).toFixed(2)}` },
+        { label: 'Payout', value: `${payoutNow.toFixed(2)}×` },
+        { label: 'House edge', value: `${cfg.houseEdge.toFixed(2)}%` },
+        { label: 'Allowed losses', value: `${state.allowedLosses}` },
+      ],
+    },
+    lossMul: {
+      rows: [
+        { label: 'Loss ×', value: `${state.lossMul.toFixed(4)}×`, tone: 'text-amber-300' },
+        { label: 'Source', value: cfg.autoCalLossMul ? 'Auto (chance + edge)' : 'Manual' },
+        { label: 'Chance', value: `${state.chance.toFixed(2)}%` },
+        { label: 'House edge', value: `${cfg.houseEdge.toFixed(2)}%` },
+        { label: 'Risk bonus', value: `${cfg.riskBonusPct.toFixed(2)}%` },
+        { label: 'Allowed losses', value: `${state.allowedLosses}` },
+      ],
+    },
+    conLoss: {
+      rows: [
+        {
+          label: 'Consecutive losses',
+          value: `${state.consecutiveLosses}`,
+          tone: state.consecutiveLosses > 0 ? 'text-red-400' : 'text-gray-400',
+        },
+        { label: 'Allowed (money)', value: `${state.allowedLosses}`, tone: 'text-cyan-300' },
+        { label: 'Theoretical (prob.)', value: `${theoreticalLosses}` },
+        { label: 'Bet used', value: `${fmtMoney(effectiveBet)}${currencyTag}`, tone: 'text-cyan-300' },
+        { label: 'Min bet', value: `${fmtMoney(cfg.minBet)}${currencyTag}` },
+        { label: 'Loss ×', value: `${state.lossMul.toFixed(4)}×` },
+        { label: 'Capital base', value: `${fmtMoney(capitalBase)}${currencyTag}` },
+      ],
+      note:
+        state.allowedLosses < theoreticalLosses
+          ? `Bet ที่ใช้จริง ${fmtMoney(effectiveBet)}${currencyTag}/ไม้ → รับ streak ได้จริง ${state.allowedLosses} ครั้ง (ทฤษฎี ${theoreticalLosses} ครั้ง)`
+          : 'Allowed losses มาจากความน่าจะเป็น และเงินยังรับได้ครบตามที่คำนวณ',
+    },
+    wagered: {
+      rows: [
+        { label: 'Wagered', value: `${fmtMoney(state.wagered)}${currencyTag}` },
+        { label: 'Target', value: cfg.wagerTarget > 0 ? `${fmtMoney(cfg.wagerTarget)}${currencyTag}` : '—' },
+        { label: 'Progress', value: `${wagerProgress.toFixed(1)}%` },
+        { label: 'Rounds', value: `${state.round}` },
+        {
+          label: 'Avg / round',
+          value: state.round > 0 ? `${fmtMoney(state.wagered / state.round)}${currencyTag}` : '—',
+        },
+      ],
+    },
+    round: {
+      rows: [
+        { label: 'Round', value: `${state.round}`, tone: 'text-cyan-300' },
+        { label: 'Max rounds', value: `${cfg.maxRounds}` },
+        { label: 'Progress', value: `${progress.toFixed(1)}%` },
+        { label: 'Status', value: statusLabel },
+        ...(state.reason ? [{ label: 'Stop reason', value: state.reason }] : []),
+      ],
+    },
+    drawdown: {
+      rows: [
+        { label: 'Max drawdown', value: `${state.maxDrawdown.toFixed(2)}%`, tone: 'text-red-400' },
+        { label: 'Peak', value: `${fmtMoney(state.peak)}${currencyTag}` },
+        { label: 'Equity now', value: `${fmtMoney(equityTotal)}${currencyTag}` },
+        {
+          label: 'Above peak',
+          value: `${fmtMoney(Math.max(0, state.peak - equityTotal))}${currencyTag}`,
+        },
+        { label: 'Baseline', value: `${fmtMoney(baseline)}${currencyTag}` },
+      ],
+    },
+    peak: {
+      rows: [
+        { label: 'Peak equity', value: `${fmtMoney(state.peak)}${currencyTag}` },
+        { label: 'Equity now', value: `${fmtMoney(equityTotal)}${currencyTag}` },
+        { label: 'Gap to peak', value: `${fmtMoney(Math.max(0, state.peak - equityTotal))}${currencyTag}` },
+        { label: 'Max drawdown', value: `${state.maxDrawdown.toFixed(2)}%` },
+      ],
+    },
+    streak: {
+      rows: [
+        { label: 'Max loss streak', value: `${state.maxLossStreak}`, tone: 'text-amber-300' },
+        { label: 'Current streak', value: `${state.lossStreak}` },
+        { label: 'Consecutive (cycle)', value: `${state.consecutiveLosses}` },
+        { label: 'Allowed losses', value: `${state.allowedLosses}` },
+        { label: 'Losses total', value: `${state.losses}` },
+      ],
+    },
+    start: {
+      rows: [
+        { label: 'Session start', value: `${fmtMoney(state.sessionStart)}${currencyTag}` },
+        { label: 'Cycle start', value: `${fmtMoney(state.cycleStartBalance)}${currencyTag}` },
+        { label: 'Original cycle', value: `${fmtMoney(state.originalCycleBalance)}${currencyTag}` },
+        { label: 'Balance now', value: `${fmtMoney(state.balance)}${currencyTag}` },
+        { label: 'P/L', value: `${pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(pnl))}${currencyTag}` },
+      ],
+    },
+    wins: {
+      rows: [
+        { label: 'Wins', value: `${state.wins}`, tone: 'text-green-400' },
+        { label: 'Rounds', value: `${total}` },
+        { label: 'Win rate', value: `${winRate.toFixed(2)}%` },
+        { label: 'Max loss streak', value: `${state.maxLossStreak}` },
+      ],
+    },
+    losses: {
+      rows: [
+        { label: 'Losses', value: `${state.losses}`, tone: 'text-red-400' },
+        { label: 'Rounds', value: `${total}` },
+        { label: 'Win rate', value: `${winRate.toFixed(2)}%` },
+        { label: 'Current streak', value: `${state.lossStreak}` },
+        { label: 'Max loss streak', value: `${state.maxLossStreak}` },
+      ],
+    },
+  }
+
   return (
     <div className="relative h-full min-h-0 flex flex-col gap-2">
       <style>{`
@@ -1360,7 +1628,17 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
               return (
                 <div
                   key={m.id}
-                  className="group min-w-0 bg-surface rounded-lg px-2.5 py-2 border border-border hover:border-accent/40 transition-colors"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setDetailMetric(m.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setDetailMetric(m.id)
+                    }
+                  }}
+                  title={`${m.label} — แตะเพื่อดูรายละเอียดเต็ม`}
+                  className="group min-w-0 bg-surface rounded-lg px-2.5 py-2 border border-border hover:border-accent/40 active:border-accent/60 cursor-pointer transition-colors"
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[9px] uppercase tracking-wider text-muted truncate">
@@ -1368,7 +1646,10 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                     </span>
                     <button
                       type="button"
-                      onClick={() => toggleMetric(m.id)}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleMetric(m.id)
+                      }}
                       aria-label={`Hide ${m.label}`}
                       className="shrink-0 opacity-0 group-hover:opacity-100 text-[10px] leading-none text-muted hover:text-text transition-opacity px-1"
                       title="ซ่อน"
@@ -1619,10 +1900,16 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                   {visibleMetrics.map((m) => {
                     const d = allMetrics[m.id]
                     return (
-                      <div key={m.id} className="min-w-0 bg-surface border border-border rounded-md px-2 py-1.5">
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setDetailMetric(m.id)}
+                        title={`${m.label} — แตะเพื่อดูรายละเอียดเต็ม`}
+                        className="min-w-0 text-left bg-surface border border-border hover:border-accent/50 active:border-accent rounded-md px-2 py-1.5 transition-colors"
+                      >
                         <div className="text-[8px] uppercase tracking-wider text-muted truncate">{m.label}</div>
                         <div className={`font-mono text-xs leading-tight truncate ${d.t}`}>{d.v}</div>
-                      </div>
+                      </button>
                     )
                   })}
                 </div>
@@ -1647,6 +1934,77 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                         {r.roll.toFixed(2)}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                {/* Roll-by-roll detail, newest first — same idea as the History tab */}
+                <div className="mt-2 shrink-0 flex flex-col min-h-0 max-h-[30vh]">
+                  <div className="flex items-center justify-between mb-1 shrink-0">
+                    <span className="text-[9px] uppercase tracking-wider text-muted">Roll detail</span>
+                    <span className="text-[9px] text-muted font-mono">
+                      {state.rolls.length} rows
+                    </span>
+                  </div>
+                  <div className="min-h-0 overflow-y-auto custom-scrollbar rounded-lg border border-border">
+                    <table className="w-full text-[10px] font-mono border-collapse">
+                      <thead className="sticky top-0 bg-surface border-b border-border text-[9px] uppercase tracking-wider text-muted z-10">
+                        <tr>
+                          <th className="text-left px-2 py-1.5">#</th>
+                          <th className="text-center px-2 py-1.5">Result</th>
+                          <th className="text-right px-2 py-1.5">Roll</th>
+                          <th className="text-right px-2 py-1.5">Chance</th>
+                          <th className="text-right px-2 py-1.5">Bet</th>
+                          <th className="text-right px-2 py-1.5">P/L</th>
+                          <th className="text-right px-2 py-1.5">Balance</th>
+                          <th className="text-right px-2 py-1.5 hidden sm:table-cell">Con</th>
+                          <th className="text-right px-2 py-1.5 hidden sm:table-cell">Mode</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/40">
+                        {state.rolls.length === 0 && (
+                          <tr>
+                            <td colSpan={9} className="px-2 py-3 text-center text-muted">
+                              ยังไม่มี roll
+                            </td>
+                          </tr>
+                        )}
+                        {state.rolls.map((r) => (
+                          <tr
+                            key={r.id}
+                            onClick={() => setDetailRoll(r)}
+                            className="cursor-pointer hover:bg-white/[0.04] transition-colors"
+                            title={`#${r.round} · ${r.win ? 'WIN' : 'LOSS'} · คลิกดู bet info`}
+                          >
+                            <td className="px-2 py-1 text-muted text-left">#{r.round}</td>
+                            <td className="px-2 py-1 text-center">
+                              <span
+                                className={`px-1 py-0.5 rounded text-[9px] font-bold ${
+                                  r.win
+                                    ? 'bg-emerald-500/15 text-emerald-400'
+                                    : 'bg-red-500/15 text-red-400'
+                                }`}
+                              >
+                                {r.win ? 'WIN' : 'LOSS'}
+                              </span>
+                            </td>
+                            <td className={`px-2 py-1 text-right ${r.win ? 'text-emerald-400' : 'text-red-400'}`}>
+                              {r.roll.toFixed(2)}
+                            </td>
+                            <td className="px-2 py-1 text-right text-muted">{r.chance.toFixed(2)}%</td>
+                            <td className="px-2 py-1 text-right text-cyan-300">{fmtMoney(r.bet)}</td>
+                            <td className={`px-2 py-1 text-right ${r.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                              {r.pnl >= 0 ? '+' : '-'}
+                              {fmtMoney(Math.abs(r.pnl))}
+                            </td>
+                            <td className="px-2 py-1 text-right text-text">{fmtMoney(r.balance)}</td>
+                            <td className="px-2 py-1 text-right text-muted hidden sm:table-cell">
+                              {r.conLoss ?? '—'}
+                            </td>
+                            <td className="px-2 py-1 text-right text-muted hidden sm:table-cell">{r.mode}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </>
@@ -1822,6 +2180,17 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
           roll={detailRoll}
           currency={currency}
           onClose={() => setDetailRoll(null)}
+        />
+      )}
+
+      {/* Full KPI breakdown (tap/click a metric card) */}
+      {detailMetric && (
+        <MetricDetailSheet
+          title={METRIC_DEFS.find((m) => m.id === detailMetric)?.label ?? detailMetric}
+          icon={METRIC_DEFS.find((m) => m.id === detailMetric)?.icon}
+          rows={metricDetails[detailMetric].rows}
+          note={metricDetails[detailMetric].note}
+          onClose={() => setDetailMetric(null)}
         />
       )}
     </div>

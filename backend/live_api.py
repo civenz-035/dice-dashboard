@@ -182,6 +182,31 @@ def allowed_losses_for(chance_pct: float, alpha: float) -> int:
     return max(3, math.ceil(math.log(safe_alpha) / math.log(q)))
 
 
+def affordable_losses(bet: float, mul: float, capital: float, cap: int = 999) -> int:
+    """
+    Consecutive losses the capital survives at `bet`.
+
+    Used when the bet floor (min bet) is higher than the money-based base bet:
+    the ladder then costs more than the capital, so the theoretical
+    allowed-losses count is unreachable and must be capped.
+    """
+    limit = max(1, min(int(cap), 999))
+    if bet <= 0 or capital <= 0:
+        return 1
+    step = mul if mul > 1 else 1.0
+    total = 0.0
+    term = bet
+    n = 0
+    ceiling = capital * (1 + 1e-9)
+    while n < limit:
+        total += term
+        if total > ceiling:
+            break
+        n += 1
+        term *= step
+    return max(1, n)
+
+
 def random_chance(chance_min: float, chance_max: float) -> float:
     lo = min(chance_min, chance_max)
     hi = max(chance_min, chance_max)
@@ -725,12 +750,21 @@ def _execute_live_fusion(
                 d = divisor_by_mul(eff_mul, allowed_losses)
                 divisor = d
                 capital_base = original_cycle_balance if enable_vault else cycle_start_balance
-                base_bet = max(capital_base / d, min_bet) if (math.isfinite(d) and d > 0) else min_bet
+                sized = (capital_base / d) if (math.isfinite(d) and d > 0) else min_bet
+                base_bet = sized if sized >= min_bet else min_bet
             else:
                 base_bet = max(manual_base_bet, min_bet)
                 divisor = 1.0
             if base_bet < min_bet:
                 base_bet = min_bet
+
+            # Bet floor (or a manual base bet) can be larger than money-based
+            # sizing: the ladder then costs more than the capital, so the
+            # theoretical allowed-losses count is unreachable — cap it.
+            survival_capital = balance if enable_vault else cycle_start_balance
+            affordable = affordable_losses(base_bet, eff_mul, survival_capital, allowed_losses)
+            if affordable < allowed_losses:
+                allowed_losses = affordable
 
         def separate_profit_reset() -> None:
             nonlocal vault, balance, original_cycle_balance, cycle_start_balance
@@ -984,6 +1018,7 @@ def _execute_live_fusion(
                     job["api_balance"] = api_balance
                     job["vault"] = vault
                     job["next_bet"] = next_bet
+                    job["base_bet"] = base_bet
                     job["chance"] = chance
                     job["loss_mul"] = loss_mul
                     job["allowed_losses"] = allowed_losses
@@ -1011,6 +1046,7 @@ def _execute_live_fusion(
             "losses": losses,
             "net_pnl": net_pnl,
             "start_balance": start_balance,
+            "base_bet": base_bet,
             "final_balance": final_balance,
             "vault": vault,
             "total_wagered": wagered,
@@ -1095,6 +1131,7 @@ async def start_live_job(req: RunRequest) -> dict[str, Any]:
         "api_balance": 0.0,
         "vault": 0.0,
         "next_bet": 0.0,
+        "base_bet": float(req.minBet if req.minBet is not None else 0.0),
         "chance": 0.0,
         "loss_mul": float(req.manualLossMul or 1.006),
         "allowed_losses": max(1, req.allowedLosses),
@@ -1152,6 +1189,7 @@ async def get_live_job(job_id: str, after: int = 0) -> dict[str, Any]:
             "apiBalance": job["api_balance"],
             "vault": job["vault"],
             "nextBet": job["next_bet"],
+            "baseBet": job["base_bet"],
             "chance": job["chance"],
             "lossMul": job["loss_mul"],
             "allowedLosses": job["allowed_losses"],

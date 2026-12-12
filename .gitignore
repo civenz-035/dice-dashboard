@@ -8,6 +8,8 @@ venv/
 *.env.local
 .env
 .env.*
+# pulled from the phone — may contain a live STAKE_API_KEY, never commit
+config/fusion.env.phone-*
 
 # Editor / OS
 .vscode/
