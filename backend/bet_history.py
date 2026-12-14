@@ -8,8 +8,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
-# Add repo root to path for lib.stake_api import
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+# Add repo root to path for lib.stake_api import (standalone or under ~/dice-lab)
+_THIS_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = _THIS_ROOT if (_THIS_ROOT / "lib" / "stake_api.py").exists() else _THIS_ROOT.parent
 
 # Path to bet history file
 BET_HISTORY_PATH = REPO_ROOT / "config" / "bet_history.json"
