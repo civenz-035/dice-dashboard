@@ -27,3 +27,8 @@ logs/
 # Frontend build artifacts
 frontend/node_modules/
 frontend/dist/
+
+# Runtime config + live data (secrets/history — never commit)
+config/fusion.env
+config/strategies.json
+config/bet_history.json
