@@ -16,6 +16,7 @@ import {
   loadLiveBalances,
   loadLiveRounds,
   parseCurrencyPresets,
+  resetFusionProgression,
   saveFusionConfig,
   saveFusionConfigToEnv,
   saveLiveBalances,
@@ -23,6 +24,17 @@ import {
   stepFusion,
   syncFusionConfigFromEnv,
 } from '../lib/fusion'
+import {
+  AUTOMATION_SYNC_EVENT,
+  DEFAULT_AUTOMATION,
+  cloneAutomationConfig,
+  loadAutomationConfig,
+} from '../lib/automation'
+import {
+  clampBetForAutomation,
+  createAutomationState,
+  evaluateAutomation,
+} from '../lib/automationEngine'
 import {
   DEFAULT_METRICS,
   MAX_METRICS,
@@ -426,6 +438,8 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   const liveJobIdRef = useRef<string | null>(null)
   const livePollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const liveRollsRef = useRef<LiveRoll[]>([])
+  const autoConfigRef = useRef(cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION))
+  const autoStateRef = useRef(createAutomationState(config.startBalance))
 
   const clearLivePoll = () => {
     if (livePollTimerRef.current !== null) {
@@ -490,7 +504,13 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
       setConfig(fresh)
       setLiveRounds(loadLiveRounds(fresh.maxRounds || 10))
       simRef.current = createFusionState(fresh)
+      autoConfigRef.current = cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION)
+      autoStateRef.current = createAutomationState(fresh.startBalance)
       publish()
+    }
+    const syncAuto = () => {
+      if (statusRef.current === 'running') return
+      autoConfigRef.current = cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION)
     }
     const syncCreds = () => {
       setApiKey(loadLiveApiKey())
@@ -514,11 +534,13 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     window.addEventListener(FUSION_SYNC_EVENT, apply)
     window.addEventListener(LIVE_CREDS_SYNC_EVENT, syncCreds)
     window.addEventListener(LIVE_BALANCES_SYNC_EVENT, syncBalances)
+    window.addEventListener(AUTOMATION_SYNC_EVENT, syncAuto)
     document.addEventListener('mousedown', handleOutsideClick)
     return () => {
       window.removeEventListener(FUSION_SYNC_EVENT, apply)
       window.removeEventListener(LIVE_CREDS_SYNC_EVENT, syncCreds)
       window.removeEventListener(LIVE_BALANCES_SYNC_EVENT, syncBalances)
+      window.removeEventListener(AUTOMATION_SYNC_EVENT, syncAuto)
       document.removeEventListener('mousedown', handleOutsideClick)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -536,7 +558,9 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   const tick = useCallback(() => {
     const s = simRef.current
     const cfg = configRef.current
-    const reason = stepFusion(s, cfg)
+    const autoCfg = autoConfigRef.current
+    const requestedBet = clampBetForAutomation(s.nextBet, autoCfg)
+    const reason = stepFusion(s, cfg, requestedBet)
     if (s.lastRoll) {
       if (s.lastRoll.win) {
         simWinStreakRef.current += 1
@@ -550,6 +574,22 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     if (reason) {
       finish(reason)
       return
+    }
+    if (autoCfg.enabled && s.lastRoll) {
+      const action = evaluateAutomation(autoStateRef.current, autoCfg, {
+        won: s.lastRoll.win,
+        bet: s.lastRoll.bet,
+        pnl: s.lastRoll.pnl,
+      })
+      if (action.type === 'reset') {
+        resetFusionProgression(s, cfg)
+      } else if (action.type === 'stop') {
+        finish(`Auto: ${action.reason}`)
+        return
+      } else if (action.type === 'withdraw' || action.type === 'tip') {
+        finish(`Auto: ${action.reason} (SIM จำลองการถอน/ทิป)`)
+        return
+      }
     }
     if (stopOnHitRef.current && s.lastRoll?.win) finish('stop on hit')
   }, [finish])
@@ -604,6 +644,8 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
       simWinStreakRef.current = 0
       simMaxWinStreakRef.current = 0
       simRef.current = createFusionState(fresh)
+      autoConfigRef.current = cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION)
+      autoStateRef.current = createAutomationState(fresh.startBalance)
       statusRef.current = 'running'
       setStatus('running')
       publish()
@@ -919,6 +961,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
         stopLoss: cfg.stopLoss,
         stopLossStreak: cfg.stopLossStreak,
         stopOnHit: stopOnHitRef.current,
+        automation: cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION),
       })
       if (!data.ok || !data.jobId) {
         setLiveError(data.error || 'Live start failed')
@@ -956,6 +999,8 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     setConfig(fresh)
     if (next === 'live') setLiveRounds(fresh.maxRounds || 10)
     simRef.current = createFusionState(fresh)
+    autoStateRef.current = createAutomationState(fresh.startBalance)
+    autoConfigRef.current = cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION)
     statusRef.current = 'stopped'
     setStatus('stopped')
     publish()

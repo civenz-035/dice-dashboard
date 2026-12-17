@@ -8,6 +8,7 @@ interface TabNavigationProps {
 const TABS: { id: TabType; icon: string; label: string }[] = [
   { id: 'monitor', icon: '📊', label: 'Monitor' },
   { id: 'fusion', icon: '💎', label: 'Fusion' },
+  { id: 'automation', icon: '🤖', label: 'Auto' },
   { id: 'history', icon: '📚', label: 'History' },
   { id: 'settings', icon: '⚙️', label: 'Settings' },
 ]

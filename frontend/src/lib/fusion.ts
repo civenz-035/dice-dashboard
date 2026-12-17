@@ -675,14 +675,28 @@ function switchToProfit(s: FusionState, cfg: FusionConfig): void {
   s.nextBet = Math.max(s.baseBet, cfg.minBet)
 }
 
+/** Reset the progression ladder without touching balance or session totals. */
+export function resetFusionProgression(s: FusionState, cfg: FusionConfig): void {
+  s.consecutiveLosses = 0
+  s.lossStreak = 0
+  if (s.mode === 'WAGER') {
+    s.nextBet = Math.max(s.wagerBaseBet, cfg.minBet)
+    s.chance = cfg.wagerChance
+  } else {
+    updateBase(s, cfg, s.chance)
+    s.nextBet = Math.max(s.baseBet, cfg.minBet)
+  }
+}
+
 /** Advance one round. Returns a stop reason when the run must end. */
-export function stepFusion(s: FusionState, cfg: FusionConfig): string | null {
+export function stepFusion(s: FusionState, cfg: FusionConfig, betOverride?: number): string | null {
   if (s.round >= cfg.maxRounds) return 'max rounds'
   if (s.balance <= cfg.minBet) return 'balance exhausted'
 
   s.round += 1
 
-  const bet = Math.min(s.nextBet, s.balance)
+  const requested = betOverride !== undefined && Number.isFinite(betOverride) && betOverride > 0 ? betOverride : s.nextBet
+  const bet = Math.min(requested, s.balance)
   const chance = s.chance
   const roll = Math.round(Math.random() * 9999) / 100
   const target = 100 - chance

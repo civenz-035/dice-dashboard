@@ -4,12 +4,17 @@ import FusionPanel from './components/FusionPanel'
 import LiveMonitor from './components/LiveMonitor'
 import SettingsPanel from './components/SettingsPanel'
 import HistoryPanel from './components/HistoryPanel'
+import AutomationPanel from './components/AutomationPanel'
+import { loadAutomationConfig, DEFAULT_AUTOMATION, type AutomationConfig } from './lib/automation'
 
-export type TabType = 'monitor' | 'fusion' | 'history' | 'settings'
+export type TabType = 'monitor' | 'fusion' | 'automation' | 'history' | 'settings'
 
 function App() {
   const [activeTab, setActiveTab] = useState<TabType>('monitor')
-
+  const [automationConfig, setAutomationConfig] = useState<AutomationConfig>(() => {
+    const saved = loadAutomationConfig()
+    return saved ?? DEFAULT_AUTOMATION
+  })
   return (
     <div className="h-dvh flex flex-col overflow-hidden">
       <Header activeTab={activeTab} onTabChange={setActiveTab} />
@@ -19,6 +24,7 @@ function App() {
           <LiveMonitor isActive={activeTab === 'monitor'} />
         </div>
         {activeTab === 'fusion' && <FusionPanel />}
+        {activeTab === 'automation' && <AutomationPanel config={automationConfig} onConfigChange={setAutomationConfig} />}
         {activeTab === 'history' && <HistoryPanel />}
         {activeTab === 'settings' && <SettingsPanel />}
       </main>

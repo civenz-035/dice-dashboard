@@ -32,7 +32,7 @@ for arg in "$@"; do
 done
 
 echo "→ copying code to ${TARGET}:~/dice-lab"
-tar -czf - -C "$ROOT" backend/live_api.py backend/bet_history.py backend/requirements.txt \
+tar -czf - -C "$ROOT" backend/live_api.py backend/bet_history.py backend/automation_engine.py backend/requirements.txt \
     | ssh "${SSH_OPTS[@]}" "$TARGET" 'mkdir -p ~/dice-lab/dice-dashboard && tar -xzf - -C ~/dice-lab/dice-dashboard'
 tar -czf - -C "$ROOT" lib/stake_api.py \
     | ssh "${SSH_OPTS[@]}" "$TARGET" 'mkdir -p ~/dice-lab && tar -xzf - -C ~/dice-lab'

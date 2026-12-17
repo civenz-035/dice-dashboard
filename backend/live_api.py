@@ -49,6 +49,7 @@ _BACKEND_DIR = str(Path(__file__).resolve().parent)
 if _BACKEND_DIR not in sys.path:
     sys.path.insert(0, _BACKEND_DIR)
 from bet_history import add_bet_record, get_bet_history, clear_bet_history, get_bet_history_by_mode, get_bet_history_by_id, delete_bet_record, update_bet_record
+from automation_engine import clamp_bet_for_automation, create_automation_state, evaluate_automation
 
 # ══════════════════════════════════════════════════════════════════
 # FastAPI App Setup
@@ -126,6 +127,7 @@ class RunRequest(BaseModel):
     stopLoss: float = 0.0
     stopLossStreak: int = 0
     stopOnHit: bool = False
+    automation: Optional[dict[str, Any]] = None
 
     # Legacy optional overrides (kept for backward compatibility)
     startBalance: Optional[float] = None
@@ -806,6 +808,17 @@ def _execute_live_fusion(
             update_base(chance)
             next_bet = max(base_bet, min_bet)
 
+        def reset_progression() -> None:
+            nonlocal consecutive_losses, loss_streak, next_bet, chance
+            consecutive_losses = 0
+            loss_streak = 0
+            if current_mode == "WAGER":
+                next_bet = max(wager_base_bet, min_bet)
+                chance = wager_chance
+            else:
+                update_base(chance)
+                next_bet = max(base_bet, min_bet)
+
         if current_mode == "WAGER":
             wager_base_bet = (
                 max(balance * (req.wagerBetPct / 100.0), min_bet)
@@ -832,6 +845,8 @@ def _execute_live_fusion(
 
         rolls: list[dict[str, Any]] = []
         reason: Optional[str] = None
+        auto_cfg = req.automation if isinstance(req.automation, dict) else None
+        auto_state = create_automation_state(session_start)
 
         for rnd in range(1, max_rounds + 1):
             if job is not None:
@@ -840,7 +855,8 @@ def _execute_live_fusion(
                         reason = "stopped by user"
                         break
 
-            actual_bet = min(next_bet, balance)
+            requested_bet = clamp_bet_for_automation(next_bet, auto_cfg)
+            actual_bet = min(requested_bet, balance)
             if actual_bet < min_bet:
                 reason = "balance below minimum bet"
                 break
@@ -1008,6 +1024,19 @@ def _execute_live_fusion(
                 elif balance < min_bet:
                     reason = "balance below minimum bet"
 
+            if reason is None and auto_cfg is not None:
+                action = evaluate_automation(auto_state, auto_cfg, won, actual_bet, pnl)
+                if action["type"] == "reset":
+                    reset_progression()
+                    if job is not None:
+                        with _JOBS_LOCK:
+                            job["last_auto_action"] = action["reason"]
+                elif action["type"] == "stop":
+                    reason = f"Auto: {action['reason']}"
+                elif action["type"] in ("withdraw", "tip"):
+                    verb = "ถอน" if action["type"] == "withdraw" else "ทิป"
+                    reason = f"Auto: {action['reason']} (LIVE หยุดให้อัตโนมัติ ยังไม่รองรับการ{verb}อัตโนมัติ)"
+
             if job is not None:
                 with _JOBS_LOCK:
                     job["rolls"].append(roll_entry)
@@ -1137,6 +1166,7 @@ async def start_live_job(req: RunRequest) -> dict[str, Any]:
         "allowed_losses": max(1, req.allowedLosses),
         "consecutive_losses": 0,
         "net_pnl": 0.0,
+        "last_auto_action": None,
         "total_wagered": 0.0,
         "max_loss_streak": 0,
         "reason": None,
