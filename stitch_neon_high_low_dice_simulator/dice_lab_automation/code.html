@@ -1,0 +1,383 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dice Lab · Fusion Bot — Automation</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'neon-gold': '#22D3EE',
+        'on-neon-gold': '#041E26',
+        'high-zone': '#BE123C',
+        'on-high-zone': '#FFE4E6',
+        'low-zone': '#0E7490',
+        'on-low-zone': '#ECFEFF',
+        'dark-primary': '#38BDF8',
+        'dark-on-primary': '#082F49',
+        'dark-primary-container': '#0E7490',
+        'dark-on-primary-container': '#CFFAFE',
+        'dark-secondary': '#F8FAFC',
+        'dark-on-secondary': '#0F172A',
+        'dark-secondary-container': '#67E8F9',
+        'dark-on-secondary-container': '#083344',
+        'dark-tertiary': '#FDA4AF',
+        'dark-on-tertiary': '#4C0519',
+        'dark-tertiary-container': '#BE123C',
+        'dark-on-tertiary-container': '#FFE4E6',
+        'dark-error': '#FCA5A5',
+        'dark-on-error': '#450A0A',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+        'dark-background': '#0B0E14',
+        'dark-on-background': '#F1F5F9',
+        'dark-surface': '#0B0E14',
+        'dark-surface-dim': '#07090E',
+        'dark-surface-bright': '#232B3D',
+        'dark-surface-container-lowest': '#07090E',
+        'dark-surface-container-low': '#0F131C',
+        'dark-surface-container': '#131823',
+        'dark-surface-container-high': '#1A202E',
+        'dark-surface-container-highest': '#232B3D',
+        'dark-on-surface': '#F1F5F9',
+        'dark-surface-variant': '#242C3D',
+        'dark-on-surface-variant': '#94A3B8',
+        'dark-outline': '#64748B',
+        'dark-outline-variant': '#242C3D',
+        'dark-inverse-surface': '#F1F5F9',
+        'dark-inverse-on-surface': '#0F172A',
+        'dark-inverse-primary': '#0284C7',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#34D399',
+        'dark-on-success': '#022C22',
+        'dark-success-container': '#064E3B',
+        'dark-on-success-container': '#A7F3D0',
+        'dark-danger': '#F87171',
+        'dark-on-danger': '#450A0A',
+        'dark-danger-container': '#3F1118',
+        'dark-on-danger-container': '#FCA5A5',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alatsi"', 'sans-serif'],
+        'headline': ['"Alatsi"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '60px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.15px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-lg': ['32px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'dice-tumble': '900ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'dice-tumble': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'dice-tumble': 'cubic-bezier(0.18, 0.89, 0.32, 1.12)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alatsi&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-neon-gold selection:text-on-neon-gold">
+  <div class="min-h-[1024px] flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Shared App Shell Header & 5-Tab Navigation -->
+    <header class="w-full border-b border-dark-outline-variant bg-dark-surface-container-lowest">
+      <div class="max-w-7xl mx-auto px-gutter-md md:px-gutter-lg pt-gutter-md flex flex-col gap-gutter-md">
+
+        <!-- Top Bar: Brand + Live/Sim Status -->
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-sm">
+            <div class="w-10 h-10 rounded-lg bg-dark-primary-container text-neon-gold flex items-center justify-center border border-neon-gold">
+              <span class="material-symbols-outlined" style="font-variation-settings: &#39;FILL&#39; 1;">casino</span>
+            </div>
+            <div class="flex flex-col">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md text-neon-gold leading-none">DICE LAB</span>
+              <span data-design-text-token="label-sm" class="font-body text-label-sm text-dark-on-surface-variant uppercase tracking-widest">Fusion Bot · Stake.bz</span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container border border-dark-success text-dark-success font-body text-label-sm">
+              <span class="material-symbols-outlined" style="font-variation-settings: &#39;FILL&#39; 1;">check_circle</span>
+              <span>SIM Ready</span>
+            </span>
+            <span data-design-text-token="mono-sm" class="inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-high border border-dark-outline-variant font-mono text-mono-sm text-neon-gold uppercase">TRX</span>
+          </div>
+        </div>
+
+        <!-- 5-Tab Navigation -->
+        <nav aria-label="Primary Tabs" class="flex items-center gap-gutter-xs overflow-x-auto">
+          <a href="#monitor" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 border-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg whitespace-nowrap">
+            <span class="material-symbols-outlined" aria-hidden="true">monitoring</span>
+            <span data-design-text-token="label-lg">Monitor</span>
+          </a>
+          <a href="#fusion" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 border-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg whitespace-nowrap">
+            <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+            <span data-design-text-token="label-lg">Fusion</span>
+          </a>
+          <a href="#automation" aria-current="page" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 border-neon-gold text-neon-gold font-body text-label-lg whitespace-nowrap">
+            <span class="material-symbols-outlined" aria-hidden="true">smart_toy</span>
+            <span data-design-text-token="label-lg">Automation</span>
+          </a>
+          <a href="#history" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 border-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg whitespace-nowrap">
+            <span class="material-symbols-outlined" aria-hidden="true">history</span>
+            <span data-design-text-token="label-lg">History</span>
+          </a>
+          <a href="#settings" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 border-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg whitespace-nowrap">
+            <span class="material-symbols-outlined" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Settings</span>
+          </a>
+        </nav>
+
+      </div>
+    </header>
+
+    <!-- Main Automation Workspace -->
+    <main class="flex-1 w-full max-w-7xl mx-auto px-gutter-md md:px-gutter-lg py-gutter-lg flex flex-col gap-gutter-lg">
+
+      <!-- Page Header + Master Enable Switch -->
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg-mobile md:text-headline-lg text-neon-gold">Automation Rules</h1>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">Automated stop, reset, seed rotation, and auto-withdraw triggers stored locally and sent with RunRequest.</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-md">
+          <label class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-lg bg-dark-surface-container border border-neon-gold cursor-pointer">
+            <input id="master-auto-toggle" type="checkbox" checked class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+            <span data-design-text-token="label-lg" class="font-body text-label-lg text-neon-gold">Automation Enabled</span>
+          </label>
+
+          <button id="save-auto-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-sm rounded-lg bg-neon-gold text-on-neon-gold font-body text-label-lg uppercase tracking-wider shadow-lg hover:bg-dark-secondary-container active:scale-95 transition-transform duration-state-change">
+            <span class="material-symbols-outlined" aria-hidden="true">save</span>
+            <span data-design-text-token="label-lg">Save Rules</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Last Auto Action Preview Banner -->
+      <div id="auto-status-banner" class="rounded-lg bg-dark-surface-container-low border border-dark-primary px-gutter-md py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-neon-gold" aria-hidden="true">bolt</span>
+          <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Last Engine Action: <span class="font-mono text-mono-sm text-neon-gold">stop</span> — แพ้ติดกัน 5 ตาแล้วหยุด</span>
+        </div>
+        <span id="auto-save-msg" hidden data-design-text-token="label-sm" class="font-body text-label-sm text-dark-success">Saved to localStorage</span>
+      </div>
+
+      <!-- Rules Grid (General, On Loss, On Win, Advanced) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg">
+
+        <!-- Group 1: General & Reset -->
+        <section aria-label="General Rules" class="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+          <h2 data-design-text-token="title-lg" class="font-body text-title-lg text-dark-on-surface border-b border-dark-outline-variant pb-gutter-sm">General &amp; Bet Count</h2>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-sm rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" checked class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Stop after total bets</span>
+              </label>
+              <input type="number" value="500" class="w-28 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm tabular-nums px-gutter-sm py-gutter-xs text-right">
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-sm rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Reset bet after N bets</span>
+              </label>
+              <input type="number" value="100" class="w-28 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm tabular-nums px-gutter-sm py-gutter-xs text-right">
+            </div>
+          </div>
+        </section>
+
+        <!-- Group 2: On Loss -->
+        <section aria-label="On Loss Rules" class="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+          <h2 data-design-text-token="title-lg" class="font-body text-title-lg text-dark-danger border-b border-dark-outline-variant pb-gutter-sm">On Loss Triggers</h2>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-sm rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" checked class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Stop after losses in a row</span>
+              </label>
+              <input type="number" value="5" class="w-28 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm tabular-nums px-gutter-sm py-gutter-xs text-right">
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-sm rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Reset bet after losses in a row</span>
+              </label>
+              <input type="number" value="12" class="w-28 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm tabular-nums px-gutter-sm py-gutter-xs text-right">
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-sm rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Stop after cumulative value lost</span>
+              </label>
+              <input type="number" step="0.1" value="1.5" class="w-28 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm tabular-nums px-gutter-sm py-gutter-xs text-right">
+            </div>
+          </div>
+        </section>
+
+        <!-- Group 3: On Win -->
+        <section aria-label="On Win Rules" class="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+          <h2 data-design-text-token="title-lg" class="font-body text-title-lg text-dark-success border-b border-dark-outline-variant pb-gutter-sm">On Win Triggers</h2>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-sm rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Stop after wins in a row</span>
+              </label>
+              <input type="number" value="3" class="w-28 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm tabular-nums px-gutter-sm py-gutter-xs text-right">
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-sm rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" checked class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Reset bet after every win</span>
+              </label>
+              <input type="number" value="1" class="w-28 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm tabular-nums px-gutter-sm py-gutter-xs text-right">
+            </div>
+          </div>
+        </section>
+
+        <!-- Group 4: Auto-Withdraw, Seed Reset & Clamp -->
+        <section aria-label="Advanced Automation" class="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+          <h2 data-design-text-token="title-lg" class="font-body text-title-lg text-neon-gold border-b border-dark-outline-variant pb-gutter-sm">Auto-Withdraw, Seed &amp; Bet Clamp</h2>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="p-gutter-sm rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" checked class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Upper Limit Action</span>
+              </label>
+              <div class="flex items-center gap-gutter-xs font-mono text-mono-sm">
+                <select class="rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface px-gutter-xs py-gutter-xs">
+                  <option value="profit" selected>profit</option>
+                  <option value="balance">balance</option>
+                  <option value="wagered">wagered</option>
+                  <option value="bets">bets</option>
+                </select>
+                <span class="text-dark-on-surface-variant">&gt;</span>
+                <input type="number" step="0.1" value="1.0" class="w-20 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface px-gutter-xs py-gutter-xs text-right">
+                <select class="rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-neon-gold px-gutter-xs py-gutter-xs">
+                  <option value="withdraw" selected>withdraw</option>
+                  <option value="stop">stop</option>
+                  <option value="tip">tip</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-sm rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Reset seed after every N bets</span>
+              </label>
+              <input type="number" value="250" class="w-28 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm tabular-nums px-gutter-sm py-gutter-xs text-right">
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-md p-gutter-sm rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" checked class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Max Bet Clamp</span>
+              </label>
+              <input type="number" step="0.1" value="5.0" class="w-28 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm tabular-nums px-gutter-sm py-gutter-xs text-right">
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+    </main>
+
+    <!-- Shared Footer -->
+    <footer class="w-full border-t border-dark-outline-variant bg-dark-surface-container-lowest">
+      <div class="max-w-7xl mx-auto px-gutter-md md:px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+        <span data-design-text-token="label-sm" class="font-body text-label-sm text-dark-on-surface-variant">Backend: http://localhost:7374 • Polling: 1s cursor (?after=round)</span>
+        <span data-design-text-token="label-sm" class="font-body text-label-sm text-dark-on-surface-variant">Local SIM available offline</span>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      const saveBtn = document.getElementById('save-auto-btn');
+      const saveMsg = document.getElementById('auto-save-msg');
+      saveBtn.addEventListener('click', function () {
+        saveMsg.hidden = false;
+        setTimeout(function () {
+          saveMsg.hidden = true;
+        }, 2500);
+      });
+    })();
+  </script>
+
+
+</body></html>

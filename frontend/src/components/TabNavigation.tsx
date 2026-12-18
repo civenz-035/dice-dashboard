@@ -6,19 +6,16 @@ interface TabNavigationProps {
 }
 
 const TABS: { id: TabType; icon: string; label: string }[] = [
-  { id: 'monitor', icon: '📊', label: 'Monitor' },
-  { id: 'fusion', icon: '💎', label: 'Fusion' },
-  { id: 'automation', icon: '🤖', label: 'Auto' },
-  { id: 'history', icon: '📚', label: 'History' },
-  { id: 'settings', icon: '⚙️', label: 'Settings' },
+  { id: 'monitor', icon: 'monitoring', label: 'Monitor' },
+  { id: 'fusion', icon: 'tune', label: 'Fusion' },
+  { id: 'automation', icon: 'smart_toy', label: 'Automation' },
+  { id: 'history', icon: 'history', label: 'History' },
+  { id: 'settings', icon: 'settings', label: 'Settings' },
 ]
 
 const TabNavigation = ({ activeTab, onTabChange }: TabNavigationProps) => {
   return (
-    <nav
-      aria-label="Primary navigation"
-      className="flex items-center gap-1 p-1 bg-surface border border-border rounded-full"
-    >
+    <nav aria-label="Primary Tabs" className="flex items-center gap-gutter-xs overflow-x-auto">
       {TABS.map((tab) => {
         const active = activeTab === tab.id
         return (
@@ -27,14 +24,16 @@ const TabNavigation = ({ activeTab, onTabChange }: TabNavigationProps) => {
             type="button"
             onClick={() => onTabChange(tab.id)}
             aria-current={active ? 'page' : undefined}
-            className={`px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-full flex items-center gap-1.5 transition-all whitespace-nowrap ${
+            className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 font-body text-label-lg whitespace-nowrap transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-gold/60 ${
               active
-                ? 'bg-gradient-to-r from-accent to-accent2 text-white shadow-md shadow-accent/25'
-                : 'text-muted hover:text-text hover:bg-white/5'
+                ? 'border-neon-gold text-neon-gold'
+                : 'border-transparent text-dark-on-surface-variant hover:text-dark-on-surface'
             }`}
           >
-            <span className="text-sm leading-none">{tab.icon}</span>
-            <span className="hidden sm:inline">{tab.label}</span>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              {tab.icon}
+            </span>
+            <span>{tab.label}</span>
           </button>
         )
       })}

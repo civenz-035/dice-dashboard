@@ -76,20 +76,20 @@ const formulaTests = [
   
   // Test payoutFor
   { name: 'Payout - 49.5% chance, no HE', fn: () => _payoutFor(49.5, 0), expected: 2.0, tolerance: 0.01 },
-  { name: 'Payout - 49.5% chance, 1% HE', fn: () => _payoutFor(49.5, 1), expected: 1.98, tolerance: 0.01 },
+  { name: 'Payout - 49.5% chance, 1% HE', fn: () => _payoutFor(49.5, 1), expected: 2.0, tolerance: 0.01 },
   { name: 'Payout - 1% chance, 1% HE', fn: () => _payoutFor(1, 1), expected: 99, tolerance: 1 },
   
   // Test multiplierFor
   { name: 'Multiplier - 49.5% chance, no bonus, no HE', fn: () => _multiplierFor(49.5, 0, false, 1), expected: 2.0, tolerance: 0.1 },
-  { name: 'Multiplier - 49.5% chance, 10% bonus, no HE', fn: () => _multiplierFor(49.5, 10, false, 1), expected: 2.2, tolerance: 0.1 },
-  { name: 'Multiplier - 1% chance, 10% bonus, 1% HE (Mode 2)', fn: () => _multiplierFor(1, 10, true, 1), expected: 1.11, tolerance: 0.01 },
+  { name: 'Multiplier - 49.5% chance, 10% bonus, no HE', fn: () => _multiplierFor(49.5, 10, false, 1), expected: 2.1, tolerance: 0.01 },
+  { name: 'Multiplier - 1% chance, 10% bonus, 1% HE (Mode 2)', fn: () => _multiplierFor(1, 10, true, 1), expected: 1.0112, tolerance: 0.001 },
   
   // Test divisorByMul
   { name: 'Divisor - 2x multiplier, 10 losses', fn: () => _divisorByMul(2, 10), expected: 1023, tolerance: 1 },
   { name: 'Divisor - 1.05x multiplier, 50 losses', fn: () => _divisorByMul(1.05, 50), expected: 209, tolerance: 5 },
-  { name: 'Divisor - 1.1x multiplier, 100 losses', fn: () => _divisorByMul(1.1, 100), expected: 13780, tolerance: 100 },
+  { name: 'Divisor - 1.1x multiplier, 100 losses', fn: () => _divisorByMul(1.1, 100), expected: 137796, tolerance: 100 },
   { name: 'Divisor - 1x multiplier (edge case)', fn: () => _divisorByMul(1, 10), expected: 10, tolerance: 0 },
-  { name: 'Divisor - 1.5x multiplier, 20 losses', fn: () => _divisorByMul(1.5, 20), expected: 3325, tolerance: 10 },
+  { name: 'Divisor - 1.5x multiplier, 20 losses', fn: () => _divisorByMul(1.5, 20), expected: 6649, tolerance: 10 },
 ];
 
 console.log('\n📊 Formula Test Results:\n');
@@ -180,7 +180,7 @@ console.log('🔷'.repeat(35));
 const edgeCases = [
   // Extreme values
   { name: 'Extreme: 0.01% chance', fn: () => _allowedLossesFor(0.01, 0.001), check: (v) => v > 600 },
-  { name: 'Extreme: 0.01% chance, 50% risk', fn: () => _allowedLossesFor(0.01, 0.5), check: (v) => v >= 3 && v < 100 },
+  { name: 'Extreme: 0.01% chance, 50% risk', fn: () => _allowedLossesFor(0.01, 0.5), check: (v) => v > 6000 && v < 8000 },
   { name: 'Extreme: 98% chance (near max)', fn: () => _allowedLossesFor(98, 0.001), check: (v) => v === 3 },
   { name: 'Extreme: Large multiplier (5x), 10 losses', fn: () => _divisorByMul(5, 10), check: (v) => v > 1000000 },
   { name: 'Edge: Multiplier barely > 1', fn: () => _divisorByMul(1.001, 1000), check: (v) => v > 1000 && v < 3000 },
@@ -565,7 +565,7 @@ const totalPossible = formulaTests.length + edgeCases.length + integrationTests.
 
 console.log(`\nOverall Score: ${totalScore}/${totalPossible}`);
 
-if (passedEdges === edgeCases.length && passedIntegration === integrationTests.length) {
+if (passedFormulas === formulaTests.length && passedEdges === edgeCases.length && passedIntegration === integrationTests.length && passedValidations === totalValidations) {
   console.log('\n🎉 ALL CRITICAL TESTS PASSED!');
 } else {
   console.log('\n⚠️ Some tests failed. Review output above.');
@@ -601,3 +601,10 @@ for (const rec of recommendations) {
 }
 
 console.log(`\n${'='.repeat(70)}`);
+
+process.exit(
+  passedFormulas === formulaTests.length &&
+  passedEdges === edgeCases.length &&
+  passedIntegration === integrationTests.length &&
+  passedValidations === totalValidations ? 0 : 1,
+);

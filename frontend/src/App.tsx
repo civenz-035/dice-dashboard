@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Header from './components/Header'
 import FusionPanel from './components/FusionPanel'
 import LiveMonitor from './components/LiveMonitor'
@@ -15,12 +15,24 @@ function App() {
     const saved = loadAutomationConfig()
     return saved ?? DEFAULT_AUTOMATION
   })
+
+  useEffect(() => {
+    const onGoto = (ev: Event) => {
+      const tab = (ev as CustomEvent<string>).detail
+      if (tab === 'monitor' || tab === 'fusion' || tab === 'automation' || tab === 'history' || tab === 'settings') {
+        setActiveTab(tab)
+      }
+    }
+    window.addEventListener('dice-lab-goto-tab', onGoto)
+    return () => window.removeEventListener('dice-lab-goto-tab', onGoto)
+  }, [])
+
   return (
-    <div className="h-dvh flex flex-col overflow-hidden">
+    <div className="min-h-dvh flex flex-col bg-dark-surface text-dark-on-surface">
       <Header activeTab={activeTab} onTabChange={setActiveTab} />
 
-      <main className="flex-1 min-h-0 relative py-2 overflow-hidden">
-        <div className={activeTab === 'monitor' ? 'h-full min-h-0' : 'hidden'}>
+      <main className="flex-1 w-full min-w-0">
+        <div className={activeTab === 'monitor' ? 'block' : 'hidden'}>
           <LiveMonitor isActive={activeTab === 'monitor'} />
         </div>
         {activeTab === 'fusion' && <FusionPanel />}
@@ -29,8 +41,13 @@ function App() {
         {activeTab === 'settings' && <SettingsPanel />}
       </main>
 
-      <footer className="py-1.5 text-center text-[10px] text-muted border-t border-border shrink-0">
-        🎲 Dice Lab · Fusion Bot Dashboard
+      <footer className="w-full border-t border-dark-outline-variant bg-dark-surface-container-lowest">
+        <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+          <span className="font-body text-label-sm text-dark-on-surface-variant">
+            Backend: http://localhost:7374 • Polling: 1s cursor (?after=round)
+          </span>
+          <span className="font-body text-label-sm text-dark-on-surface-variant">Local SIM available offline</span>
+        </div>
       </footer>
     </div>
   )

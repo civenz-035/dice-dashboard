@@ -2,12 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   clearSimSession,
   fmtMoney,
+  loadFusionConfig,
   loadSimSession,
+  saveSimSession,
   SIM_SESSION_SYNC_EVENT,
+  type SimSessionRoll,
   type SimSessionSnapshot,
 } from '../lib/fusion'
+import BetInfoModal from './BetInfoModal'
 
-interface BetRecord {
+type Filter = 'ALL' | 'LIVE' | 'SIM'
+
+interface HistoryRow {
   id: string
   timestamp: string
   mode: 'SIM' | 'LIVE'
@@ -21,6 +27,17 @@ interface BetRecord {
   vault?: number
   profit?: number
   notes?: string
+  roll?: number
+  payout?: number
+  conLoss?: number
+  betId?: string
+  nonce?: number
+  currency?: string
+}
+
+interface RawLiveRecord extends Partial<HistoryRow> {
+  win?: boolean
+  id?: string
 }
 
 interface SessionSummary {
@@ -35,26 +52,39 @@ interface SessionSummary {
   maxLossStreak: number
 }
 
-function summarizeLiveRecords(records: BetRecord[]): SessionSummary {
-  if (records.length === 0) {
-    return {
-      totalRounds: 0,
-      wins: 0,
-      losses: 0,
-      wagered: 0,
-      profit: 0,
-      vault: 0,
-      currentBalance: 0,
-      maxWinStreak: 0,
-      maxLossStreak: 0,
-    }
-  }
+const EMPTY_SUMMARY: SessionSummary = {
+  totalRounds: 0,
+  wins: 0,
+  losses: 0,
+  wagered: 0,
+  profit: 0,
+  vault: 0,
+  currentBalance: 0,
+  maxWinStreak: 0,
+  maxLossStreak: 0,
+}
 
-  // Sort chronologically to calculate streaks and latest state accurately
+const tsOf = (value: string | undefined): number => {
+  const t = new Date(value ?? '').getTime()
+  return Number.isNaN(t) ? 0 : t
+}
+
+/** Newest first; ties broken by round number high → low. */
+const byNewest = (a: HistoryRow, b: HistoryRow): number => {
+  const ta = tsOf(a.timestamp)
+  const tb = tsOf(b.timestamp)
+  if (ta !== tb) return tb - ta
+  return (b.round ?? 0) - (a.round ?? 0)
+}
+
+function summarizeRecords(records: HistoryRow[]): SessionSummary {
+  if (records.length === 0) return { ...EMPTY_SUMMARY }
+
+  // Sort chronologically to calculate streaks and latest state accurately.
   const chrono = [...records].sort((a, b) => {
-    const ta = new Date(a.timestamp).getTime()
-    const tb = new Date(b.timestamp).getTime()
-    if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) return ta - tb
+    const ta = tsOf(a.timestamp)
+    const tb = tsOf(b.timestamp)
+    if (ta !== tb) return ta - tb
     return (a.round ?? 0) - (b.round ?? 0)
   })
 
@@ -97,16 +127,63 @@ function summarizeLiveRecords(records: BetRecord[]): SessionSummary {
   }
 }
 
-const HistoryPanel = () => {
-  const [mode, setMode] = useState<'SIM' | 'LIVE'>(() => {
-    const sim = loadSimSession()
-    return sim && sim.rolls.length > 0 ? 'SIM' : 'LIVE'
+function summarizeSimRolls(
+  rolls: SimSessionRoll[],
+): Pick<SimSessionSnapshot, 'vault' | 'currentBalance' | 'maxWinStreak' | 'maxLossStreak'> {
+  const chrono = [...rolls].sort((a, b) => {
+    const ta = tsOf(a.timestamp)
+    const tb = tsOf(b.timestamp)
+    if (ta !== tb) return ta - tb
+    return (a.round ?? 0) - (b.round ?? 0)
   })
-  const [liveHistory, setLiveHistory] = useState<BetRecord[]>([])
+  let curWin = 0
+  let curLoss = 0
+  let maxWinStreak = 0
+  let maxLossStreak = 0
+  for (const r of chrono) {
+    if (r.won) {
+      curWin += 1
+      curLoss = 0
+      if (curWin > maxWinStreak) maxWinStreak = curWin
+    } else {
+      curLoss += 1
+      curWin = 0
+      if (curLoss > maxLossStreak) maxLossStreak = curLoss
+    }
+  }
+  const latest = chrono[chrono.length - 1]
+  return {
+    vault: Number(latest?.vault ?? 0),
+    currentBalance: Number(latest?.balance ?? 0),
+    maxWinStreak,
+    maxLossStreak,
+  }
+}
+
+const shortTime = (timestamp: string): string => {
+  const d = new Date(timestamp)
+  if (Number.isNaN(d.getTime())) return timestamp || '—'
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+}
+
+const fullTime = (timestamp: string): string => {
+  const d = new Date(timestamp)
+  if (Number.isNaN(d.getTime())) return timestamp || '—'
+  return d.toLocaleString()
+}
+
+const signed = (v: number, digits = 4) => `${v >= 0 ? '+' : '-'}${Math.abs(v).toFixed(digits)}`
+
+const HistoryPanel = () => {
+  const [filter, setFilter] = useState<Filter>('ALL')
+  const [liveHistory, setLiveHistory] = useState<RawLiveRecord[]>([])
   const [simSession, setSimSession] = useState<SimSessionSnapshot | null>(() => loadSimSession())
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [liveFollow, setLiveFollow] = useState(true)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [detail, setDetail] = useState<HistoryRow | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
 
   const loadLiveHistory = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
@@ -118,16 +195,15 @@ const HistoryPanel = () => {
         return
       }
       const data = await response.json()
-      const list: BetRecord[] = Array.isArray(data)
+      const list: RawLiveRecord[] = Array.isArray(data)
         ? data
         : Array.isArray(data?.history)
           ? data.history
           : []
-      // Newest on top so live logs flow downward
       list.sort((a, b) => {
-        const ta = new Date(b.timestamp).getTime()
-        const tb = new Date(a.timestamp).getTime()
-        if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) return ta - tb
+        const ta = tsOf(b.timestamp)
+        const tb = tsOf(a.timestamp)
+        if (ta !== tb) return ta - tb
         return (b.round ?? 0) - (a.round ?? 0)
       })
       setLiveHistory(list)
@@ -138,360 +214,547 @@ const HistoryPanel = () => {
     }
   }, [])
 
-  // Subscribe to live SIM session updates from FusionMonitor
+  // Subscribe to SIM session updates from FusionMonitor (and our own deletes).
   useEffect(() => {
     const onSimUpdate = (ev: Event) => {
-      const detail = (ev as CustomEvent<SimSessionSnapshot | null>).detail
-      setSimSession(detail ?? loadSimSession())
+      const detailEvent = (ev as CustomEvent<SimSessionSnapshot | null>).detail
+      setSimSession(detailEvent ?? loadSimSession())
     }
     window.addEventListener(SIM_SESSION_SYNC_EVENT, onSimUpdate)
     return () => window.removeEventListener(SIM_SESSION_SYNC_EVENT, onSimUpdate)
   }, [])
 
-  // Initial load + live polling for LIVE mode
+  // Initial load + live polling whenever the filter includes LIVE records.
+  const showLive = filter !== 'SIM'
   useEffect(() => {
-    if (mode !== 'LIVE') {
+    if (!showLive) {
       setError(null)
       return
     }
     void loadLiveHistory(false)
-    if (!liveFollow) return
     const timer = window.setInterval(() => {
       void loadLiveHistory(true)
-    }, 1500)
+    }, 2000)
     return () => window.clearInterval(timer)
-  }, [mode, liveFollow, loadLiveHistory])
+  }, [showLive, loadLiveHistory])
 
-  const formatTimestamp = (timestamp: string) => {
-    const d = new Date(timestamp)
-    return Number.isNaN(d.getTime()) ? timestamp : d.toLocaleString()
+  // Esc closes the BET INFORMATION modal.
+  useEffect(() => {
+    if (!detail) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDetail(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [detail])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  useEffect(() => {
+    if (!confirmClear) return
+    const timer = window.setTimeout(() => setConfirmClear(false), 4000)
+    return () => window.clearTimeout(timer)
+  }, [confirmClear])
+
+  const simRows: HistoryRow[] = useMemo(() => {
+    const cur = (loadFusionConfig().currency || 'pol').toUpperCase()
+    return (simSession?.rolls ?? []).map((r) => ({
+      id: r.id,
+      timestamp: r.timestamp,
+      mode: 'SIM' as const,
+      balance: r.balance,
+      bet: r.bet,
+      chance: r.chance,
+      multiplier: r.multiplier,
+      round: r.round,
+      won: r.won,
+      pnl: r.pnl,
+      vault: r.vault,
+      roll: r.roll,
+      conLoss: r.conLoss,
+      currency: cur,
+    }))
+  }, [simSession])
+
+  const liveRows: HistoryRow[] = useMemo(
+    () =>
+      liveHistory.map((r) => ({
+        id: String(r.id ?? ''),
+        timestamp: String(r.timestamp ?? ''),
+        mode: 'LIVE' as const,
+        balance: Number(r.balance ?? 0),
+        bet: Number(r.bet ?? 0),
+        chance: Number(r.chance ?? 0),
+        multiplier: Number(r.multiplier ?? 0),
+        round: Number(r.round ?? 0),
+        won: Boolean(r.won ?? r.win),
+        pnl: Number(r.pnl ?? 0),
+        vault: r.vault !== undefined ? Number(r.vault) : undefined,
+        betId: r.betId || undefined,
+        nonce: r.nonce !== undefined ? Number(r.nonce) : undefined,
+        currency: r.currency ? String(r.currency).toUpperCase() : undefined,
+      })),
+    [liveHistory],
+  )
+
+  const rows: HistoryRow[] = useMemo(() => {
+    const sim = filter === 'ALL' || filter === 'SIM' ? simRows : []
+    const live = filter === 'ALL' || filter === 'LIVE' ? liveRows : []
+    return [...sim, ...live].sort(byNewest)
+  }, [filter, simRows, liveRows])
+
+  const summary: SessionSummary = useMemo(() => summarizeRecords(rows), [rows])
+
+  const displayCurrency = useMemo(() => {
+    const first = rows.find((r) => r.currency)?.currency
+    return first || (loadFusionConfig().currency || 'POL').toUpperCase()
+  }, [rows])
+
+  const removeRow = async (row: HistoryRow): Promise<boolean> => {
+    setError(null)
+    setNotice(null)
+
+    if (row.mode === 'SIM') {
+      if (!simSession) return true
+      const nextRolls = simSession.rolls.filter((r) => r.id !== row.id)
+      if (nextRolls.length === 0) {
+        clearSimSession()
+        setSimSession(null)
+        setNotice(`ลบ SIM record #${row.round} แล้ว — ไม่มี record เหลือ`)
+        return true
+      }
+      const stats = summarizeSimRolls(nextRolls)
+      const next: SimSessionSnapshot = {
+        ...simSession,
+        rolls: nextRolls,
+        totalRounds: Math.max(0, (simSession.totalRounds || simSession.rolls.length) - 1),
+        wins: Math.max(0, (simSession.wins || 0) - (row.won ? 1 : 0)),
+        losses: Math.max(0, (simSession.losses || 0) - (row.won ? 0 : 1)),
+        wagered: Math.max(0, (simSession.wagered || 0) - row.bet),
+        profit: (simSession.profit || 0) - row.pnl,
+        ...stats,
+      }
+      saveSimSession(next)
+      setSimSession(next)
+      setNotice(`ลบ SIM record #${row.round} แล้ว`)
+      return true
+    }
+
+    setBusyId(row.id)
+    try {
+      const res = await fetch(`/api/fusion/history/${encodeURIComponent(row.id)}`, {
+        method: 'DELETE',
+      })
+      const text = await res.text()
+      let data: { ok?: boolean; error?: string } | null = null
+      try {
+        data = text ? JSON.parse(text) : null
+      } catch {
+        /* non-JSON reply */
+      }
+      if (!res.ok || data?.ok === false) {
+        setError(data?.error || `Delete failed (HTTP ${res.status})`)
+        return false
+      }
+      setLiveHistory((prev) => prev.filter((r) => String(r.id) !== row.id))
+      setNotice(`ลบ LIVE record #${row.round} แล้ว`)
+      return true
+    } catch {
+      setError('Cannot reach /api/fusion/history/{id} — ลบรายการ LIVE ไม่สำเร็จ')
+      return false
+    } finally {
+      setBusyId(null)
+    }
   }
 
   const resetSession = async () => {
-    if (
-      !window.confirm(
-        `Clear ${mode} session history? This cannot be undone.`,
-      )
-    ) {
+    if (!confirmClear) {
+      setConfirmClear(true)
       return
     }
-    if (mode === 'SIM') {
+    setConfirmClear(false)
+    const scopeLabel = filter === 'ALL' ? 'ALL SIM + LIVE' : filter
+    setError(null)
+    setNotice(null)
+
+    if (filter !== 'LIVE') {
       clearSimSession()
       setSimSession(null)
-      return
     }
-    try {
-      const response = await fetch('/api/fusion/history/clear', { method: 'POST' })
-      if (response.ok) {
-        setLiveHistory([])
-      } else {
-        setError(`Reset failed (HTTP ${response.status})`)
+    if (filter !== 'SIM') {
+      try {
+        const response = await fetch('/api/fusion/history/clear', { method: 'POST' })
+        const text = await response.text()
+        let data: { ok?: boolean; error?: string } | null = null
+        try {
+          data = text ? JSON.parse(text) : null
+        } catch {
+          /* non-JSON reply */
+        }
+        if (response.ok && data?.ok !== false) {
+          setLiveHistory([])
+        } else {
+          setError(data?.error || `Clear LIVE failed (HTTP ${response.status})`)
+          return
+        }
+      } catch {
+        setError('Cannot reach /api/fusion/history/clear — ล้างรายการ LIVE ไม่สำเร็จ')
+        return
       }
-    } catch {
-      setError('Failed to reset session')
     }
+    setNotice(`ล้างประวัติ ${scopeLabel} แล้ว`)
   }
 
-  const rows: BetRecord[] = useMemo(() => {
-    if (mode === 'SIM') {
-      return (simSession?.rolls ?? []).map((r) => ({
-        id: r.id,
-        timestamp: r.timestamp,
-        mode: 'SIM' as const,
-        balance: r.balance,
-        bet: r.bet,
-        chance: r.chance,
-        multiplier: r.multiplier,
-        round: r.round,
-        won: r.won,
-        pnl: r.pnl,
-        vault: r.vault,
-      }))
+  const replayInSim = (row: HistoryRow) => {
+    try {
+      localStorage.setItem(
+        'dice-lab-replay-request',
+        JSON.stringify({
+          chance: row.chance,
+          bet: row.bet,
+          currency: row.currency,
+          round: row.round,
+          at: Date.now(),
+        }),
+      )
+    } catch {
+      /* storage unavailable */
     }
-    return liveHistory
-  }, [mode, simSession, liveHistory])
-
-  const summary: SessionSummary = useMemo(() => {
-    if (mode === 'SIM') {
-      if (!simSession) {
-        return {
-          totalRounds: 0,
-          wins: 0,
-          losses: 0,
-          wagered: 0,
-          profit: 0,
-          vault: 0,
-          currentBalance: 0,
-          maxWinStreak: 0,
-          maxLossStreak: 0,
-        }
-      }
-      return {
-        totalRounds: simSession.totalRounds,
-        wins: simSession.wins,
-        losses: simSession.losses,
-        wagered: simSession.wagered,
-        profit: simSession.profit,
-        vault: simSession.vault,
-        currentBalance: simSession.currentBalance,
-        maxWinStreak: simSession.maxWinStreak,
-        maxLossStreak: simSession.maxLossStreak,
-      }
-    }
-    return summarizeLiveRecords(liveHistory)
-  }, [mode, simSession, liveHistory])
+    window.dispatchEvent(new CustomEvent('dice-lab-goto-tab', { detail: 'monitor' }))
+    window.dispatchEvent(new CustomEvent('dice-lab-replay-sim'))
+    setNotice(
+      `โหลด Round #${row.round} (${Number(row.chance).toFixed(2)}% · ${fmtMoney(row.bet)} ${displayCurrency}) เข้า Monitor SIM แล้ว`,
+    )
+  }
 
   const winRate =
-    summary.totalRounds > 0
-      ? ((summary.wins / summary.totalRounds) * 100).toFixed(1)
-      : '0.0'
-
-  const hasVault = rows.some((r) => r.vault !== undefined) || summary.vault > 0
-  const isLiveStreaming =
-    mode === 'SIM'
-      ? simSession?.status === 'running'
-      : liveFollow
+    summary.totalRounds > 0 ? ((summary.wins / summary.totalRounds) * 100).toFixed(1) : '0.0'
 
   return (
-    <div className="h-full flex flex-col gap-3 overflow-hidden">
-      {/* Header Bar */}
-      <div className="bg-surface border border-border rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-3">
-          <h2 className="text-sm font-bold text-text">📚 Live Session History</h2>
-          <span className="text-[11px] font-mono text-muted bg-background border border-border rounded-full px-2.5 py-0.5">
-            {rows.length} logs
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-              isLiveStreaming
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                : 'border-border bg-background text-muted'
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isLiveStreaming ? 'bg-emerald-400 animate-pulse' : 'bg-muted'
-              }`}
-            />
-            {isLiveStreaming ? 'LIVE LOGS' : 'PAUSED'}
-          </span>
+    <div className="w-full max-w-7xl mx-auto px-gutter-md md:px-gutter-lg py-gutter-lg flex flex-col gap-gutter-lg">
+      {/* Page Header + Mode Filters + Clear All */}
+      <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div className="flex flex-col gap-gutter-xs">
+          <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-neon-gold">Bet History</h1>
+          <p className="font-body text-body-md text-dark-on-surface-variant">
+            Up to 1,000 recent SIM and LIVE bet records with client-side mode filtering.
+          </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* SIM / LIVE selector (one at a time) */}
-          <div className="flex items-center bg-background border border-border rounded-lg p-0.5">
-            {(['SIM', 'LIVE'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setMode(m)}
-                className={`px-3 py-1 rounded-md text-[11px] font-bold transition-colors ${
-                  mode === m
-                    ? m === 'LIVE'
-                      ? 'bg-red-500 text-white'
-                      : 'bg-accent text-white'
-                    : 'text-muted hover:text-text'
-                }`}
-              >
-                {m}
-              </button>
-            ))}
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          {/* Mode Filter Chips */}
+          <div
+            role="group"
+            aria-label="Filter history by mode"
+            className="flex items-center gap-gutter-xs p-gutter-xs rounded-lg bg-dark-surface-container border border-dark-outline-variant"
+          >
+            {(['ALL', 'LIVE', 'SIM'] as const).map((m) => {
+              const active = filter === m
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setFilter(m)
+                    setDetail(null)
+                    setNotice(null)
+                    setConfirmClear(false)
+                  }}
+                  className={`px-gutter-md py-gutter-xs rounded font-body text-label-lg transition-colors duration-state-change ${
+                    active
+                      ? 'bg-neon-gold text-on-neon-gold'
+                      : 'bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface'
+                  }`}
+                >
+                  {m}
+                </button>
+              )
+            })}
           </div>
-
-          {mode === 'LIVE' && (
-            <button
-              type="button"
-              onClick={() => setLiveFollow((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                liveFollow
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                  : 'border-border bg-background text-muted hover:text-text'
-              }`}
-            >
-              {liveFollow ? '⏸ Pause Poll' : '▶ Auto Poll'}
-            </button>
-          )}
-
-          {mode === 'LIVE' && (
-            <button
-              type="button"
-              onClick={() => void loadLiveHistory(false)}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium bg-background border border-border text-muted hover:text-text hover:border-accent/50 transition-colors"
-            >
-              ↻ Refresh
-            </button>
-          )}
 
           <button
             type="button"
             onClick={() => void resetSession()}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-red-500/15 border border-red-500/40 text-red-300 hover:bg-red-500/25 transition-colors"
+            className={`inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-lg border font-body text-label-lg transition-colors duration-state-change ${
+              confirmClear
+                ? 'bg-neon-gold text-on-neon-gold border-neon-gold'
+                : 'bg-dark-danger-container text-dark-on-danger-container border-dark-danger hover:brightness-110'
+            }`}
           >
-            Reset Session
+            <span className="material-symbols-outlined" aria-hidden="true">
+              delete_forever
+            </span>
+            <span>
+              {confirmClear
+                ? 'Confirm Clear?'
+                : filter === 'ALL'
+                  ? 'Clear All'
+                  : filter === 'SIM'
+                    ? 'Clear SIM'
+                    : 'Clear LIVE'}
+            </span>
           </button>
         </div>
       </div>
 
-      {/* Session Summary Block */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 shrink-0">
-        <div className="bg-surface border border-border rounded-xl px-3 py-2.5">
-          <div className="text-[10px] uppercase tracking-wider text-muted">Total Round</div>
-          <div className="font-mono text-sm font-bold text-text mt-0.5">
+      {/* Session Summary Strip */}
+      <section aria-label="Session Summary" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-gutter-md">
+        <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+          <span className="font-body text-label-sm uppercase text-dark-on-surface-variant">Total Rounds</span>
+          <span className="font-mono text-mono-md text-dark-on-surface tabular-nums">
             {summary.totalRounds.toLocaleString()}
-          </div>
+          </span>
         </div>
-
-        <div className="bg-surface border border-border rounded-xl px-3 py-2.5">
-          <div className="text-[10px] uppercase tracking-wider text-muted">Win / Lose</div>
-          <div className="font-mono text-sm font-bold mt-0.5 flex items-baseline gap-1.5">
-            <span className="text-emerald-400">{summary.wins}</span>
-            <span className="text-muted">/</span>
-            <span className="text-red-400">{summary.losses}</span>
-            <span className="text-[10px] text-muted font-normal">({winRate}%)</span>
-          </div>
+        <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+          <span className="font-body text-label-sm uppercase text-dark-on-surface-variant">Win / Loss</span>
+          <span className="font-mono text-mono-md text-dark-on-surface tabular-nums">
+            <span className="text-dark-success">{summary.wins}W</span>
+            <span className="text-dark-on-surface-variant"> / </span>
+            <span className="text-dark-danger">{summary.losses}L</span>
+          </span>
         </div>
-
-        <div className="bg-surface border border-border rounded-xl px-3 py-2.5">
-          <div className="text-[10px] uppercase tracking-wider text-muted">Wagered</div>
-          <div className="font-mono text-sm font-bold text-cyan-300 mt-0.5">
-            {fmtMoney(summary.wagered)}
-          </div>
+        <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+          <span className="font-body text-label-sm uppercase text-dark-on-surface-variant">Total Wagered</span>
+          <span className="font-mono text-mono-md text-dark-on-surface tabular-nums">
+            {fmtMoney(summary.wagered)} {displayCurrency}
+          </span>
         </div>
-
-        <div className="bg-surface border border-border rounded-xl px-3 py-2.5">
-          <div className="text-[10px] uppercase tracking-wider text-muted">Profit</div>
-          <div
-            className={`font-mono text-sm font-bold mt-0.5 ${
-              summary.profit >= 0 ? 'text-emerald-400' : 'text-red-400'
+        <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+          <span className="font-body text-label-sm uppercase text-dark-on-surface-variant">Net Profit</span>
+          <span
+            className={`font-mono text-mono-md tabular-nums ${
+              summary.profit >= 0 ? 'text-dark-success' : 'text-dark-danger'
             }`}
           >
-            {summary.profit >= 0 ? '+' : '-'}
-            {fmtMoney(Math.abs(summary.profit))}
-          </div>
+            {signed(summary.profit)} {displayCurrency}
+          </span>
         </div>
-
-        <div className="bg-surface border border-border rounded-xl px-3 py-2.5">
-          <div className="text-[10px] uppercase tracking-wider text-muted">Vault</div>
-          <div className="font-mono text-sm font-bold text-amber-300 mt-0.5">
-            {fmtMoney(summary.vault)}
-          </div>
+        <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+          <span className="font-body text-label-sm uppercase text-dark-on-surface-variant">Vault</span>
+          <span className="font-mono text-mono-md text-dark-primary tabular-nums">
+            {fmtMoney(summary.vault)} {displayCurrency}
+          </span>
         </div>
-
-        <div className="bg-surface border border-border rounded-xl px-3 py-2.5">
-          <div className="text-[10px] uppercase tracking-wider text-muted">Current Balance</div>
-          <div className="font-mono text-sm font-bold text-text mt-0.5">
-            {fmtMoney(summary.currentBalance)}
-          </div>
+        <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+          <span className="font-body text-label-sm uppercase text-dark-on-surface-variant">Max Streaks</span>
+          <span className="font-mono text-mono-md text-neon-gold tabular-nums">
+            {summary.maxWinStreak}W / {summary.maxLossStreak}L
+          </span>
         </div>
-
-        <div className="bg-surface border border-border rounded-xl px-3 py-2.5">
-          <div className="text-[10px] uppercase tracking-wider text-muted">Best Win / Lose</div>
-          <div className="font-mono text-sm font-bold mt-0.5 flex items-center gap-2">
-            <span className="text-emerald-400">W:{summary.maxWinStreak}</span>
-            <span className="text-muted">·</span>
-            <span className="text-red-400">L:{summary.maxLossStreak}</span>
-          </div>
-        </div>
-      </div>
+      </section>
 
       {error && (
-        <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-xl px-4 py-2 text-xs shrink-0">
-          ⚠ {error}
+        <div
+          role="alert"
+          className="rounded-lg bg-dark-danger-container text-dark-on-danger-container border border-dark-danger px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md"
+        >
+          <div className="flex items-center gap-gutter-sm">
+            <span className="material-symbols-outlined" aria-hidden="true">
+              error
+            </span>
+            <span className="font-body text-body-md">{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss error"
+            className="hover:opacity-80"
+          >
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
+      )}
+      {notice && (
+        <div
+          role="status"
+          className="rounded-lg bg-dark-success-container text-dark-on-success-container border border-dark-success px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md"
+        >
+          <div className="flex items-center gap-gutter-sm">
+            <span
+              className="material-symbols-outlined"
+              style={{ fontVariationSettings: "'FILL' 1" }}
+              aria-hidden="true"
+            >
+              check_circle
+            </span>
+            <span className="font-body text-body-md">{notice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss notification"
+            className="hover:opacity-80"
+          >
+            <span className="material-symbols-outlined">close</span>
+          </button>
         </div>
       )}
 
-      {/* Live Logs Table (newest on top, flowing down) */}
-      <div className="flex-1 min-h-0 bg-surface border border-border rounded-xl overflow-hidden flex flex-col">
-        {loading ? (
-          <div className="flex-1 flex items-center justify-center text-muted text-xs">
-            Loading {mode} session logs…
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-muted gap-1 p-6">
-            <div className="text-2xl">📭</div>
-            <div className="text-xs font-medium text-text">No {mode} session logs yet</div>
-            <div className="text-[11px] text-muted">
-              Run a {mode} session in Monitor to stream live rolls here.
-            </div>
-          </div>
-        ) : (
-          <div className="flex-1 overflow-auto">
-            <table className="w-full text-xs font-mono border-collapse">
-              <thead className="sticky top-0 bg-card border-b border-border text-[10px] uppercase tracking-wider text-muted z-10">
-                <tr>
-                  <th className="text-left px-3 py-2.5">Time</th>
-                  <th className="text-left px-3 py-2.5">Mode</th>
-                  <th className="text-right px-3 py-2.5">Round</th>
-                  <th className="text-right px-3 py-2.5">Bet</th>
-                  <th className="text-right px-3 py-2.5">Chance</th>
-                  <th className="text-right px-3 py-2.5">Mult</th>
-                  <th className="text-center px-3 py-2.5">Result</th>
-                  <th className="text-right px-3 py-2.5">P&amp;L</th>
-                  <th className="text-right px-3 py-2.5">Balance</th>
-                  {hasVault && <th className="text-right px-3 py-2.5">Vault</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/50">
-                {rows.map((r) => (
-                  <tr key={r.id} className="hover:bg-white/[0.03] transition-colors">
-                    <td className="px-3 py-2 text-muted whitespace-nowrap">
-                      {formatTimestamp(r.timestamp)}
-                    </td>
-                    <td className="px-3 py-2">
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          r.mode === 'LIVE'
-                            ? 'bg-red-500/20 text-red-300'
-                            : 'bg-accent/20 text-accent'
-                        }`}
-                      >
-                        {r.mode}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-right text-muted">#{r.round}</td>
-                    <td className="px-3 py-2 text-right text-text">
-                      {Number(r.bet ?? 0).toFixed(4)}
-                    </td>
-                    <td className="px-3 py-2 text-right text-muted">
-                      {Number(r.chance ?? 0).toFixed(2)}%
-                    </td>
-                    <td className="px-3 py-2 text-right text-muted">
-                      {Number(r.multiplier ?? 0).toFixed(2)}x
-                    </td>
-                    <td className="px-3 py-2 text-center">
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          r.won
-                            ? 'bg-emerald-500/15 text-emerald-400'
-                            : 'bg-red-500/15 text-red-400'
-                        }`}
-                      >
-                        {r.won ? 'WIN' : 'LOSS'}
-                      </span>
-                    </td>
-                    <td
-                      className={`px-3 py-2 text-right font-semibold ${
-                        r.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'
+      {/* History Table */}
+      <section
+        aria-label="Bet Records Table"
+        className="rounded-xl bg-dark-surface-container border border-dark-outline-variant overflow-hidden flex flex-col"
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant">
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Timestamp</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Mode</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Round</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Bet</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Chance</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Mult</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Outcome</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">PnL</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Balance</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-dark-outline-variant font-mono text-mono-sm tabular-nums">
+              {rows.map((r) => (
+                <tr
+                  key={`${r.mode}-${r.id}`}
+                  tabIndex={0}
+                  onClick={() => setDetail(r)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setDetail(r)
+                    }
+                  }}
+                  title={`#${r.round} · ${r.won ? 'WON' : 'LOSS'} · คลิกดู BET INFORMATION`}
+                  className="cursor-pointer hover:bg-dark-surface-container-high focus-visible:bg-dark-surface-container-high focus-visible:outline-none transition-colors duration-state-change"
+                >
+                  <td
+                    className="px-gutter-md py-gutter-sm text-dark-on-surface-variant whitespace-nowrap"
+                    title={fullTime(r.timestamp)}
+                  >
+                    {shortTime(r.timestamp)}
+                  </td>
+                  <td className="px-gutter-md py-gutter-sm">
+                    <span
+                      className={`px-gutter-sm py-gutter-xs rounded font-body text-label-sm ${
+                        r.mode === 'LIVE'
+                          ? 'bg-dark-primary-container text-dark-on-primary-container'
+                          : 'bg-dark-surface-container-highest text-dark-on-surface'
                       }`}
                     >
-                      {r.pnl >= 0 ? '+' : ''}
-                      {Number(r.pnl ?? 0).toFixed(4)}
-                    </td>
-                    <td className="px-3 py-2 text-right text-text">
-                      {Number(r.balance ?? 0).toFixed(4)}
-                    </td>
-                    {hasVault && (
-                      <td className="px-3 py-2 text-right text-amber-300">
-                        {r.vault !== undefined ? Number(r.vault).toFixed(4) : '—'}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      {r.mode}
+                    </span>
+                  </td>
+                  <td className="px-gutter-md py-gutter-sm">#{r.round}</td>
+                  <td className="px-gutter-md py-gutter-sm text-right">{fmtMoney(r.bet)}</td>
+                  <td className="px-gutter-md py-gutter-sm text-right">{Number(r.chance ?? 0).toFixed(2)}%</td>
+                  <td className="px-gutter-md py-gutter-sm text-right">
+                    {Number(r.multiplier ?? 0).toFixed(2)}x
+                  </td>
+                  <td className="px-gutter-md py-gutter-sm">
+                    <span
+                      className={`px-gutter-sm py-gutter-xs rounded-full font-body text-label-sm ${
+                        r.won
+                          ? 'bg-dark-success-container text-dark-on-success-container'
+                          : 'bg-dark-danger-container text-dark-on-danger-container'
+                      }`}
+                    >
+                      {r.won ? 'WON' : 'LOST'}
+                    </span>
+                  </td>
+                  <td
+                    className={`px-gutter-md py-gutter-sm text-right ${
+                      r.pnl >= 0 ? 'text-dark-success' : 'text-dark-danger'
+                    }`}
+                  >
+                    {r.pnl >= 0 ? '+' : '-'}
+                    {fmtMoney(Math.abs(r.pnl))}
+                  </td>
+                  <td className="px-gutter-md py-gutter-sm text-right">{fmtMoney(r.balance)}</td>
+                  <td className="px-gutter-md py-gutter-sm text-right">
+                    <div className="inline-flex items-center gap-gutter-xs">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setDetail(r)
+                        }}
+                        className="text-neon-gold hover:underline font-body text-label-sm"
+                      >
+                        Detail
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void removeRow(r)
+                        }}
+                        disabled={busyId === r.id}
+                        aria-label={`Delete record ${r.round}`}
+                        title="ลบ record นี้"
+                        className="text-dark-on-surface-variant hover:text-dark-danger disabled:opacity-40 transition-colors"
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">
+                          {busyId === r.id ? 'hourglass_top' : 'delete'}
+                        </span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {rows.length === 0 && (
+          <div className="p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
+            <span className="material-symbols-outlined text-dark-on-surface-variant" aria-hidden="true">
+              {loading && showLive ? 'progress_activity' : 'inbox'}
+            </span>
+            <p className="font-body text-body-md text-dark-on-surface-variant">
+              {loading && showLive && liveRows.length === 0
+                ? 'Loading LIVE records…'
+                : 'No bet records match the selected filter.'}
+            </p>
+            <p className="font-body text-label-sm text-dark-on-surface-variant">
+              {showLive
+                ? `Win rate ${winRate}% · Backend records stream in automatically.`
+                : 'Run a SIM session in Monitor to stream rolls here.'}
+            </p>
           </div>
         )}
-      </div>
+      </section>
+
+      {detail && (
+        <BetInfoModal
+          info={{
+            round: detail.round,
+            mode: detail.mode,
+            win: detail.won,
+            roll: detail.roll ?? null,
+            chance: detail.chance,
+            bet: detail.bet,
+            payout: detail.won ? (detail.payout ?? detail.multiplier) : null,
+            pnl: detail.pnl,
+            balance: detail.balance,
+            vault: detail.vault,
+            conLoss: detail.conLoss,
+            betId: detail.betId,
+            nonce: detail.nonce,
+          }}
+          currency={detail.currency || displayCurrency}
+          onClose={() => setDetail(null)}
+          onReplay={() => replayInSim(detail)}
+          onDelete={() => {
+            void removeRow(detail).then((ok) => {
+              if (ok) setDetail(null)
+            })
+          }}
+        />
+      )}
     </div>
   )
 }

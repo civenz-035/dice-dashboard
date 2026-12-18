@@ -955,6 +955,12 @@ This uses real money.`,
     <div className="h-full min-h-0 overflow-y-auto">
       <div className="w-full max-w-4xl mx-auto pb-8">
 
+        {/* ── Page heading (Midnight Obsidian) ───────────────────── */}
+        <div className="pt-2 pb-3">
+          <div className="text-label-sm uppercase tracking-[0.2em] text-neon-gold">Fusion Strategy Engine</div>
+          <h1 className="mt-1 font-headline text-headline-md text-dark-on-surface">ปรับแต่งกลยุทธ์ · เขียนลง fusion.env</h1>
+        </div>
+
         {/* ── Toolbar: mode + save/reset ─────────────────────────── */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex items-center gap-2">

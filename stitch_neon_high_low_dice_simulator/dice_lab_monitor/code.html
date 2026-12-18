@@ -1,0 +1,1180 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dice Lab · Fusion Bot — Monitor</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'neon-gold': '#22D3EE',
+        'on-neon-gold': '#041E26',
+        'high-zone': '#BE123C',
+        'on-high-zone': '#FFE4E6',
+        'low-zone': '#0E7490',
+        'on-low-zone': '#ECFEFF',
+        'dark-primary': '#38BDF8',
+        'dark-on-primary': '#082F49',
+        'dark-primary-container': '#0E7490',
+        'dark-on-primary-container': '#CFFAFE',
+        'dark-secondary': '#F8FAFC',
+        'dark-on-secondary': '#0F172A',
+        'dark-secondary-container': '#67E8F9',
+        'dark-on-secondary-container': '#083344',
+        'dark-tertiary': '#FDA4AF',
+        'dark-on-tertiary': '#4C0519',
+        'dark-tertiary-container': '#BE123C',
+        'dark-on-tertiary-container': '#FFE4E6',
+        'dark-error': '#FCA5A5',
+        'dark-on-error': '#450A0A',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+        'dark-background': '#0B0E14',
+        'dark-on-background': '#F1F5F9',
+        'dark-surface': '#0B0E14',
+        'dark-surface-dim': '#07090E',
+        'dark-surface-bright': '#232B3D',
+        'dark-surface-container-lowest': '#07090E',
+        'dark-surface-container-low': '#0F131C',
+        'dark-surface-container': '#131823',
+        'dark-surface-container-high': '#1A202E',
+        'dark-surface-container-highest': '#232B3D',
+        'dark-on-surface': '#F1F5F9',
+        'dark-surface-variant': '#242C3D',
+        'dark-on-surface-variant': '#94A3B8',
+        'dark-outline': '#64748B',
+        'dark-outline-variant': '#242C3D',
+        'dark-inverse-surface': '#F1F5F9',
+        'dark-inverse-on-surface': '#0F172A',
+        'dark-inverse-primary': '#0284C7',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+        'dark-success': '#34D399',
+        'dark-on-success': '#022C22',
+        'dark-success-container': '#064E3B',
+        'dark-on-success-container': '#A7F3D0',
+        'dark-danger': '#F87171',
+        'dark-on-danger': '#450A0A',
+        'dark-danger-container': '#3F1118',
+        'dark-on-danger-container': '#FCA5A5',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alatsi"', 'sans-serif'],
+        'headline': ['"Alatsi"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '60px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.15px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-lg': ['32px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'dice-tumble': '900ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'dice-tumble': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'dice-tumble': 'cubic-bezier(0.18, 0.89, 0.32, 1.12)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alatsi&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased selection:bg-neon-gold selection:text-on-neon-gold">
+  <div class="min-h-[1024px] flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Shared App Shell Header & 5-Tab Navigation -->
+    <header class="w-full border-b border-dark-outline-variant bg-dark-surface-container-lowest">
+      <div class="max-w-7xl mx-auto px-gutter-md md:px-gutter-lg pt-gutter-md flex flex-col gap-gutter-md">
+
+        <!-- Top Bar: Brand + Live/Sim Status -->
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-sm">
+            <div class="w-10 h-10 rounded-lg bg-dark-primary-container text-neon-gold flex items-center justify-center border border-neon-gold">
+              <span class="material-symbols-outlined" style="font-variation-settings: &#39;FILL&#39; 1;">casino</span>
+            </div>
+            <div class="flex flex-col">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md text-neon-gold leading-none">DICE LAB</span>
+              <span data-design-text-token="label-sm" class="font-body text-label-sm text-dark-on-surface-variant uppercase tracking-widest">Fusion Bot · Stake.bz</span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <span id="conn-badge" data-design-text-token="label-sm" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container border border-dark-success text-dark-success font-body text-label-sm">
+              <span class="material-symbols-outlined" style="font-variation-settings: &#39;FILL&#39; 1;">check_circle</span>
+              <span>SIM Ready</span>
+            </span>
+            <span id="header-currency-badge" data-design-text-token="mono-sm" class="inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-high border border-dark-outline-variant font-mono text-mono-sm text-neon-gold uppercase">TRX</span>
+          </div>
+        </div>
+
+        <!-- 5-Tab Navigation -->
+        <nav aria-label="Primary Tabs" class="flex items-center gap-gutter-xs overflow-x-auto">
+          <a href="#monitor" aria-current="page" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 border-neon-gold text-neon-gold font-body text-label-lg whitespace-nowrap">
+            <span class="material-symbols-outlined" aria-hidden="true">monitoring</span>
+            <span data-design-text-token="label-lg">Monitor</span>
+          </a>
+          <a href="#fusion" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 border-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg whitespace-nowrap">
+            <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+            <span data-design-text-token="label-lg">Fusion</span>
+          </a>
+          <a href="#automation" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 border-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg whitespace-nowrap">
+            <span class="material-symbols-outlined" aria-hidden="true">smart_toy</span>
+            <span data-design-text-token="label-lg">Automation</span>
+          </a>
+          <a href="#history" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 border-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg whitespace-nowrap">
+            <span class="material-symbols-outlined" aria-hidden="true">history</span>
+            <span data-design-text-token="label-lg">History</span>
+          </a>
+          <a href="#settings" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm border-b-2 border-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg whitespace-nowrap">
+            <span class="material-symbols-outlined" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Settings</span>
+          </a>
+        </nav>
+
+      </div>
+    </header>
+
+    <!-- Main Monitor Workspace -->
+    <main class="flex-1 w-full max-w-7xl mx-auto px-gutter-md md:px-gutter-lg py-gutter-lg flex flex-col gap-gutter-lg">
+
+      <!-- Error / Alert Banner (Hidden by default, shown on LIVE validation or backend error) -->
+      <div id="alert-banner" hidden class="rounded-lg bg-dark-danger-container text-dark-on-danger-container border border-dark-danger px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          <span id="alert-text" data-design-text-token="body-md" class="font-body text-body-md">Error message</span>
+        </div>
+        <button id="alert-dismiss" type="button" aria-label="Dismiss alert" class="text-dark-on-danger-container hover:opacity-80">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+
+      <!-- Session Control Bar -->
+      <section aria-label="Session Controls" class="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md md:p-gutter-lg flex flex-col gap-gutter-md">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-gutter-md items-end">
+
+          <!-- Mode Selector (SIM / LIVE) -->
+          <div class="md:col-span-3 flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-dark-on-surface-variant">Execution Mode</span>
+            <div class="grid grid-cols-2 gap-gutter-xs p-gutter-xs rounded-lg bg-dark-surface-container-lowest border border-dark-outline-variant">
+              <button id="mode-sim-btn" type="button" aria-pressed="true" class="px-gutter-sm py-gutter-sm rounded bg-neon-gold text-on-neon-gold font-body text-label-lg transition-colors duration-state-change">
+                <span data-design-text-token="label-lg">SIM</span>
+              </button>
+              <button id="mode-live-btn" type="button" aria-pressed="false" class="px-gutter-sm py-gutter-sm rounded bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg transition-colors duration-state-change">
+                <span data-design-text-token="label-lg">LIVE</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Currency & Rounds -->
+          <div class="md:col-span-2 flex flex-col gap-gutter-xs">
+            <label for="currency-select" data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-dark-on-surface-variant">Currency</label>
+            <select id="currency-select" class="rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-md px-gutter-sm py-gutter-sm focus:border-neon-gold focus:ring-neon-gold">
+              <option value="trx" selected>TRX</option>
+              <option value="usdt">USDT</option>
+              <option value="doge">DOGE</option>
+              <option value="btc">BTC</option>
+              <option value="eth">ETH</option>
+              <option value="sol">SOL</option>
+              <option value="pol">POL</option>
+            </select>
+          </div>
+
+          <div class="md:col-span-2 flex flex-col gap-gutter-xs">
+            <label for="rounds-input" data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-dark-on-surface-variant">Rounds (1–20k)</label>
+            <input id="rounds-input" type="number" min="1" max="20000" value="500" class="rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-md tabular-nums px-gutter-sm py-gutter-sm focus:border-neon-gold focus:ring-neon-gold">
+          </div>
+
+          <!-- LIVE API Key (Session-only, never stored on server) -->
+          <div class="md:col-span-5 flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <label for="api-key-input" data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-dark-on-surface-variant">LIVE API Key (Session Only)</label>
+              <span data-design-text-token="label-sm" class="font-body text-label-sm text-dark-on-surface-variant">Never saved on server</span>
+            </div>
+            <div class="flex items-center gap-gutter-xs">
+              <div class="relative flex-1">
+                <input id="api-key-input" type="password" placeholder="Paste Stake API key for LIVE..." class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm px-gutter-sm py-gutter-sm pr-10 focus:border-neon-gold focus:ring-neon-gold">
+                <button id="toggle-key-vis" type="button" aria-label="Toggle API key visibility" class="absolute right-2 top-1/2 -translate-y-1/2 text-dark-on-surface-variant hover:text-neon-gold">
+                  <span id="key-vis-icon" class="material-symbols-outlined">visibility</span>
+                </button>
+              </div>
+              <button id="check-status-btn" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center px-gutter-md py-gutter-sm rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-body text-label-lg hover:border-neon-gold hover:text-neon-gold transition-colors duration-state-change">
+                <span data-design-text-token="label-lg">Check</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Action Row: Start / Stop / StopOnHit -->
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-sm border-t border-dark-outline-variant">
+          <div class="flex flex-wrap items-center gap-gutter-md">
+            <label class="inline-flex items-center gap-gutter-sm cursor-pointer">
+              <input id="stop-on-hit-toggle" type="checkbox" class="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold">
+              <span data-design-text-token="label-lg" class="font-body text-label-lg text-dark-on-surface">Stop on Hit</span>
+            </label>
+            <span id="min-bet-hint" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Min Bet: 0.0001 TRX</span>
+            <span id="auto-action-note" data-design-text-token="label-sm" class="font-body text-label-sm text-dark-primary">Automation: Idle</span>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm">
+            <button id="stop-btn" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" disabled class="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-lg bg-dark-danger-container text-dark-on-danger-container border border-dark-danger font-body text-label-lg disabled:opacity-40 disabled:pointer-events-none">
+              <span class="material-symbols-outlined" aria-hidden="true">stop_circle</span>
+              <span id="stop-btn-label" data-design-text-token="label-lg">Stop</span>
+            </button>
+
+            <button id="start-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-sm rounded-lg bg-neon-gold text-on-neon-gold font-body text-label-lg uppercase tracking-wider shadow-lg hover:bg-dark-secondary-container active:scale-95 transition-transform duration-state-change disabled:opacity-40 disabled:pointer-events-none">
+              <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+              <span id="start-btn-label" data-design-text-token="label-lg">Start Bot</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Side-by-Side: Current Session (Left) & Session Graph (Right) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+
+        <!-- Left: Unified Current Session Block -->
+        <section aria-label="Current Session" class="lg:col-span-5 rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-sm">
+              <h2 data-design-text-token="title-lg" class="font-body text-title-lg text-dark-on-surface">Current Session</h2>
+              <span id="session-state-pill" data-design-text-token="label-sm" class="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-low border border-dark-outline-variant font-mono text-mono-sm text-dark-tertiary uppercase">PROFIT</span>
+            </div>
+
+            <button id="reset-session-btn" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-body text-label-sm hover:border-neon-gold hover:text-neon-gold transition-colors duration-state-change">
+              <span class="material-symbols-outlined" aria-hidden="true">restart_alt</span>
+              <span data-design-text-token="label-sm">Reset</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-gutter-sm flex-1">
+            <!-- Balance -->
+            <div class="rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md flex flex-col justify-center gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-dark-on-surface-variant">Balance</span>
+              <span id="metric-balance" data-design-text-token="mono-md" class="font-mono text-mono-md text-neon-gold tabular-nums">2.5495 TRX</span>
+            </div>
+
+            <!-- Profit -->
+            <div class="rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md flex flex-col justify-center gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-dark-on-surface-variant">Profit</span>
+              <span id="metric-pnl" data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-success tabular-nums">+0.0495 TRX</span>
+            </div>
+
+            <!-- Chance / Payout -->
+            <div class="rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md flex flex-col justify-center gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-dark-on-surface-variant">Chance / Payout</span>
+              <span id="param-chance" data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">2.00% · 49.50x</span>
+            </div>
+
+            <!-- Loss / Win Streak -->
+            <div class="rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md flex flex-col justify-center gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-dark-on-surface-variant">Loss / Win Streak</span>
+              <span id="param-streak" data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">0L / 1W</span>
+            </div>
+
+            <!-- Vault -->
+            <div class="rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md flex flex-col justify-center gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-dark-on-surface-variant">Vault</span>
+              <span id="metric-vault" data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-primary tabular-nums">0.1500 TRX</span>
+            </div>
+
+            <!-- Total Wagered -->
+            <div class="rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md flex flex-col justify-center gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase text-dark-on-surface-variant">Total Wagered</span>
+              <span id="param-wagered" data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">1.4200 TRX</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right: Interactive Performance Graph Block -->
+        <section aria-label="Performance Graph" class="lg:col-span-7 rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <h2 data-design-text-token="title-lg" class="font-body text-title-lg text-dark-on-surface">Session Graph</h2>
+              <span id="graph-summary-pill" data-design-text-token="mono-sm" class="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-low border border-dark-outline-variant font-mono text-mono-sm text-dark-success tabular-nums">+0.0495 TRX</span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-gutter-xs">
+              <!-- Metric View Switcher -->
+              <div role="group" aria-label="Graph Metric View" class="inline-flex items-center p-gutter-xs rounded-lg bg-dark-surface-container-low border border-dark-outline-variant gap-gutter-xs">
+                <button type="button" data-graph-metric="pnl" class="graph-metric-btn px-gutter-sm py-gutter-xs rounded bg-neon-gold text-on-neon-gold font-body text-label-sm uppercase transition-colors duration-state-change">PnL</button>
+                <button type="button" data-graph-metric="balance" class="graph-metric-btn px-gutter-sm py-gutter-xs rounded bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-sm uppercase transition-colors duration-state-change">Balance</button>
+                <button type="button" data-graph-metric="roll" class="graph-metric-btn px-gutter-sm py-gutter-xs rounded bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-sm uppercase transition-colors duration-state-change">Roll</button>
+              </div>
+
+              <!-- Round Window Scale -->
+              <div role="group" aria-label="Graph Round Scale" class="inline-flex items-center p-gutter-xs rounded-lg bg-dark-surface-container-low border border-dark-outline-variant gap-gutter-xs">
+                <button type="button" data-graph-scale="20" class="graph-scale-btn px-gutter-sm py-gutter-xs rounded bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-mono text-mono-sm transition-colors duration-state-change">20R</button>
+                <button type="button" data-graph-scale="50" class="graph-scale-btn px-gutter-sm py-gutter-xs rounded bg-dark-primary-container text-dark-on-primary-container font-mono text-mono-sm transition-colors duration-state-change">50R</button>
+                <button type="button" data-graph-scale="100" class="graph-scale-btn px-gutter-sm py-gutter-xs rounded bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-mono text-mono-sm transition-colors duration-state-change">100R</button>
+                <button type="button" data-graph-scale="ALL" class="graph-scale-btn px-gutter-sm py-gutter-xs rounded bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-mono text-mono-sm transition-colors duration-state-change">ALL</button>
+              </div>
+
+              <!-- Y-Axis Scale Mode -->
+              <button id="graph-yscale-btn" type="button" class="px-gutter-sm py-gutter-xs rounded-lg bg-dark-surface-container-low border border-dark-outline-variant text-dark-on-surface-variant hover:border-neon-gold hover:text-neon-gold font-mono text-mono-sm transition-colors duration-state-change">Y: AUTO</button>
+            </div>
+          </div>
+
+          <!-- SVG Chart Canvas -->
+          <div id="graph-canvas-wrap" class="relative w-full rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md">
+            <svg id="session-graph-svg" viewBox="0 0 800 220" class="w-full h-48 overflow-visible cursor-crosshair" role="img" aria-label="Session telemetry chart"></svg>
+            <div id="graph-tooltip" hidden class="pointer-events-none absolute z-20 px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-highest border border-dark-outline-variant shadow-lg flex flex-col gap-gutter-xs">
+              <span id="graph-tt-balance" data-design-text-token="mono-lg" class="font-mono text-mono-lg tabular-nums text-dark-success leading-none">2.5495 TRX</span>
+              <span id="graph-tt-roll" data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums text-dark-on-surface-variant leading-none">Roll: 1.97 · #42</span>
+            </div>
+            <div class="flex items-center justify-between pt-gutter-xs border-t border-dark-outline-variant mt-gutter-xs">
+              <span id="graph-range-label" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Showing last 50 rounds (42 recorded)</span>
+              <span id="graph-hover-readout" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-neon-gold tabular-nums">Latest: #42 · +0.0495 TRX</span>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Live Dice Rolls Feed -->
+      <section aria-label="Live Rolls Feed" class="rounded-xl bg-dark-surface-container border border-dark-outline-variant overflow-hidden flex flex-col">
+        <div class="px-gutter-lg py-gutter-md border-b border-dark-outline-variant flex items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-sm">
+            <h2 data-design-text-token="title-lg" class="font-body text-title-lg text-dark-on-surface">Live Rolls Feed</h2>
+            <span id="feed-count-badge" data-design-text-token="mono-sm" class="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-highest font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">10 rolls</span>
+          </div>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm text-dark-on-surface-variant">Range: 0.00 – 99.99</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant">
+                <th class="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Round</th>
+                <th class="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Roll</th>
+                <th class="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Outcome</th>
+                <th class="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Mode</th>
+                <th class="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Bet</th>
+                <th class="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Mult</th>
+                <th class="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">PnL</th>
+                <th class="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Balance</th>
+              </tr>
+            </thead>
+            <tbody id="rolls-tbody" class="divide-y divide-dark-outline-variant font-mono text-mono-sm tabular-nums">
+              <tr>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#42</td>
+                <td class="px-gutter-md py-gutter-sm text-neon-gold">1.97</td>
+                <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-success-container text-dark-on-success-container font-body text-label-sm">WON</span></td>
+                <td class="px-gutter-md py-gutter-sm text-dark-tertiary">PROFIT</td>
+                <td class="px-gutter-md py-gutter-sm text-right">0.0010</td>
+                <td class="px-gutter-md py-gutter-sm text-right">49.50x</td>
+                <td class="px-gutter-md py-gutter-sm text-right text-dark-success">+0.0485</td>
+                <td class="px-gutter-md py-gutter-sm text-right">2.5495</td>
+              </tr>
+              <tr>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#41</td>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface">64.12</td>
+                <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-danger-container text-dark-on-danger-container font-body text-label-sm">LOST</span></td>
+                <td class="px-gutter-md py-gutter-sm text-dark-tertiary">PROFIT</td>
+                <td class="px-gutter-md py-gutter-sm text-right">0.0010</td>
+                <td class="px-gutter-md py-gutter-sm text-right">49.50x</td>
+                <td class="px-gutter-md py-gutter-sm text-right text-dark-danger">-0.0010</td>
+                <td class="px-gutter-md py-gutter-sm text-right">2.5010</td>
+              </tr>
+              <tr>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#40</td>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface">38.45</td>
+                <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-danger-container text-dark-on-danger-container font-body text-label-sm">LOST</span></td>
+                <td class="px-gutter-md py-gutter-sm text-dark-tertiary">PROFIT</td>
+                <td class="px-gutter-md py-gutter-sm text-right">0.0010</td>
+                <td class="px-gutter-md py-gutter-sm text-right">49.50x</td>
+                <td class="px-gutter-md py-gutter-sm text-right text-dark-danger">-0.0010</td>
+                <td class="px-gutter-md py-gutter-sm text-right">2.5020</td>
+              </tr>
+              <tr>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#39</td>
+                <td class="px-gutter-md py-gutter-sm text-neon-gold">0.84</td>
+                <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-success-container text-dark-on-success-container font-body text-label-sm">WON</span></td>
+                <td class="px-gutter-md py-gutter-sm text-dark-primary">WAGER</td>
+                <td class="px-gutter-md py-gutter-sm text-right">0.0250</td>
+                <td class="px-gutter-md py-gutter-sm text-right">1.01x</td>
+                <td class="px-gutter-md py-gutter-sm text-right text-dark-success">+0.0003</td>
+                <td class="px-gutter-md py-gutter-sm text-right">2.5030</td>
+              </tr>
+              <tr>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#38</td>
+                <td class="px-gutter-md py-gutter-sm text-neon-gold">51.20</td>
+                <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-success-container text-dark-on-success-container font-body text-label-sm">WON</span></td>
+                <td class="px-gutter-md py-gutter-sm text-dark-primary">WAGER</td>
+                <td class="px-gutter-md py-gutter-sm text-right">0.0250</td>
+                <td class="px-gutter-md py-gutter-sm text-right">1.01x</td>
+                <td class="px-gutter-md py-gutter-sm text-right text-dark-success">+0.0003</td>
+                <td class="px-gutter-md py-gutter-sm text-right">2.5027</td>
+              </tr>
+              <tr>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#37</td>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface">82.19</td>
+                <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-danger-container text-dark-on-danger-container font-body text-label-sm">LOST</span></td>
+                <td class="px-gutter-md py-gutter-sm text-dark-tertiary">PROFIT</td>
+                <td class="px-gutter-md py-gutter-sm text-right">0.0012</td>
+                <td class="px-gutter-md py-gutter-sm text-right">49.50x</td>
+                <td class="px-gutter-md py-gutter-sm text-right text-dark-danger">-0.0012</td>
+                <td class="px-gutter-md py-gutter-sm text-right">2.5024</td>
+              </tr>
+              <tr>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#36</td>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface">44.60</td>
+                <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-danger-container text-dark-on-danger-container font-body text-label-sm">LOST</span></td>
+                <td class="px-gutter-md py-gutter-sm text-dark-tertiary">PROFIT</td>
+                <td class="px-gutter-md py-gutter-sm text-right">0.0011</td>
+                <td class="px-gutter-md py-gutter-sm text-right">49.50x</td>
+                <td class="px-gutter-md py-gutter-sm text-right text-dark-danger">-0.0011</td>
+                <td class="px-gutter-md py-gutter-sm text-right">2.5036</td>
+              </tr>
+              <tr>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#35</td>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface">91.03</td>
+                <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-danger-container text-dark-on-danger-container font-body text-label-sm">LOST</span></td>
+                <td class="px-gutter-md py-gutter-sm text-dark-tertiary">PROFIT</td>
+                <td class="px-gutter-md py-gutter-sm text-right">0.0010</td>
+                <td class="px-gutter-md py-gutter-sm text-right">49.50x</td>
+                <td class="px-gutter-md py-gutter-sm text-right text-dark-danger">-0.0010</td>
+                <td class="px-gutter-md py-gutter-sm text-right">2.5047</td>
+              </tr>
+              <tr>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#34</td>
+                <td class="px-gutter-md py-gutter-sm text-neon-gold">1.12</td>
+                <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-success-container text-dark-on-success-container font-body text-label-sm">WON</span></td>
+                <td class="px-gutter-md py-gutter-sm text-dark-primary">WAGER</td>
+                <td class="px-gutter-md py-gutter-sm text-right">0.0250</td>
+                <td class="px-gutter-md py-gutter-sm text-right">1.01x</td>
+                <td class="px-gutter-md py-gutter-sm text-right text-dark-success">+0.0003</td>
+                <td class="px-gutter-md py-gutter-sm text-right">2.5057</td>
+              </tr>
+              <tr>
+                <td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#33</td>
+                <td class="px-gutter-md py-gutter-sm text-neon-gold">12.40</td>
+                <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-success-container text-dark-on-success-container font-body text-label-sm">WON</span></td>
+                <td class="px-gutter-md py-gutter-sm text-dark-primary">WAGER</td>
+                <td class="px-gutter-md py-gutter-sm text-right">0.0250</td>
+                <td class="px-gutter-md py-gutter-sm text-right">1.01x</td>
+                <td class="px-gutter-md py-gutter-sm text-right text-dark-success">+0.0003</td>
+                <td class="px-gutter-md py-gutter-sm text-right">2.5054</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Shared Footer -->
+    <footer class="w-full border-t border-dark-outline-variant bg-dark-surface-container-lowest">
+      <div class="max-w-7xl mx-auto px-gutter-md md:px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+        <span data-design-text-token="label-sm" class="font-body text-label-sm text-dark-on-surface-variant">Backend: http://localhost:7374 • Polling: 1s cursor (?after=round)</span>
+        <span data-design-text-token="label-sm" class="font-body text-label-sm text-dark-on-surface-variant">Local SIM available offline</span>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      const MIN_BETS = {
+        pol: 0.01,
+        doge: 0.001,
+        trx: 0.0001,
+        usdt: 0.0001,
+        btc: 0.00000001,
+        eth: 0.0000001,
+        sol: 0.00001
+      };
+
+      const state = {
+        execMode: 'SIM',
+        currency: 'trx',
+        connected: false,
+        running: false,
+        stopRequested: false,
+        stopOnHit: false,
+        round: 42,
+        maxRounds: 500,
+        wins: 18,
+        losses: 24,
+        balance: 2.5495,
+        vault: 0.15,
+        netPnl: 0.0495,
+        baseBet: 0.001,
+        nextBet: 0.001,
+        chance: 2.0,
+        lossMul: 1.05,
+        consecutiveLosses: 0,
+        consecutiveWins: 1,
+        maxLossStreak: 6,
+        totalWagered: 1.42,
+        timer: null
+      };
+
+      const modeSimBtn = document.getElementById('mode-sim-btn');
+      const modeLiveBtn = document.getElementById('mode-live-btn');
+      const currencySelect = document.getElementById('currency-select');
+      const headerCurrencyBadge = document.getElementById('header-currency-badge');
+      const minBetHint = document.getElementById('min-bet-hint');
+      const roundsInput = document.getElementById('rounds-input');
+      const apiKeyInput = document.getElementById('api-key-input');
+      const toggleKeyVis = document.getElementById('toggle-key-vis');
+      const keyVisIcon = document.getElementById('key-vis-icon');
+      const checkStatusBtn = document.getElementById('check-status-btn');
+      const connBadge = document.getElementById('conn-badge');
+      const stopOnHitToggle = document.getElementById('stop-on-hit-toggle');
+      const startBtn = document.getElementById('start-btn');
+      const startBtnLabel = document.getElementById('start-btn-label');
+      const stopBtn = document.getElementById('stop-btn');
+      const stopBtnLabel = document.getElementById('stop-btn-label');
+      const alertBanner = document.getElementById('alert-banner');
+      const alertText = document.getElementById('alert-text');
+      const alertDismiss = document.getElementById('alert-dismiss');
+      const rollsTbody = document.getElementById('rolls-tbody');
+      const feedCountBadge = document.getElementById('feed-count-badge');
+
+      const resetSessionBtn = document.getElementById('reset-session-btn');
+      const metricBalance = document.getElementById('metric-balance');
+      const metricVault = document.getElementById('metric-vault');
+      const metricPnl = document.getElementById('metric-pnl');
+      const paramChance = document.getElementById('param-chance');
+      const paramStreak = document.getElementById('param-streak');
+      const paramWagered = document.getElementById('param-wagered');
+
+      function showError(msg) {
+        alertText.textContent = msg;
+        alertBanner.hidden = false;
+      }
+      function hideError() {
+        alertBanner.hidden = true;
+      }
+      alertDismiss.addEventListener('click', hideError);
+
+      function syncUI() {
+        const cur = state.currency.toUpperCase();
+        headerCurrencyBadge.textContent = cur;
+        minBetHint.textContent = 'Min Bet: ' + MIN_BETS[state.currency] + ' ' + cur;
+        metricBalance.textContent = state.balance.toFixed(4) + ' ' + cur;
+        metricVault.textContent = state.vault.toFixed(4) + ' ' + cur;
+        const pnlSign = state.netPnl >= 0 ? '+' : '';
+        metricPnl.textContent = pnlSign + state.netPnl.toFixed(4) + ' ' + cur;
+        metricPnl.className = 'font-mono text-mono-md tabular-nums ' + (state.netPnl >= 0 ? 'text-dark-success' : 'text-dark-danger');
+        paramChance.textContent = state.chance.toFixed(2) + '% · ' + (99 / state.chance).toFixed(2) + 'x';
+        paramStreak.textContent = state.consecutiveLosses + 'L / ' + state.consecutiveWins + 'W';
+        paramWagered.textContent = state.totalWagered.toFixed(4) + ' ' + cur;
+
+        const hasKey = apiKeyInput.value.trim().length > 0;
+        const canStartLive = state.execMode === 'LIVE' ? (hasKey && state.connected) : true;
+        startBtn.disabled = state.running || !canStartLive;
+        stopBtn.disabled = !state.running;
+        stopBtnLabel.textContent = state.stopRequested ? 'Stopping...' : 'Stop';
+        startBtnLabel.textContent = state.running ? 'Running' : 'Start Bot';
+      }
+
+      resetSessionBtn.addEventListener('click', function () {
+        if (state.running) {
+          clearInterval(state.timer);
+          state.running = false;
+          state.stopRequested = false;
+        }
+        state.round = 0;
+        state.wins = 0;
+        state.losses = 0;
+        state.netPnl = 0;
+        state.totalWagered = 0;
+        state.consecutiveLosses = 0;
+        state.consecutiveWins = 0;
+        state.maxLossStreak = 0;
+        state.nextBet = state.baseBet;
+        rollsTbody.innerHTML = '';
+        feedCountBadge.textContent = '0 rolls';
+        if (typeof window.__resetGraph === 'function') {
+          window.__resetGraph();
+        }
+        syncUI();
+      });
+
+      modeSimBtn.addEventListener('click', function () {
+        if (state.running) return;
+        state.execMode = 'SIM';
+        modeSimBtn.className = 'px-gutter-sm py-gutter-sm rounded bg-neon-gold text-on-neon-gold font-body text-label-lg transition-colors duration-state-change';
+        modeLiveBtn.className = 'px-gutter-sm py-gutter-sm rounded bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg transition-colors duration-state-change';
+        connBadge.innerHTML = '<span class="material-symbols-outlined" style="font-variation-settings: \'FILL\' 1;">check_circle</span><span>SIM Ready</span>';
+        connBadge.className = 'inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container border border-dark-success text-dark-success font-body text-label-sm';
+        hideError();
+        syncUI();
+      });
+
+      modeLiveBtn.addEventListener('click', function () {
+        if (state.running) return;
+        state.execMode = 'LIVE';
+        modeLiveBtn.className = 'px-gutter-sm py-gutter-sm rounded bg-neon-gold text-on-neon-gold font-body text-label-lg transition-colors duration-state-change';
+        modeSimBtn.className = 'px-gutter-sm py-gutter-sm rounded bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-lg transition-colors duration-state-change';
+        if (!state.connected) {
+          connBadge.innerHTML = '<span class="material-symbols-outlined">pending</span><span>LIVE Unchecked</span>';
+          connBadge.className = 'inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container border border-dark-outline text-dark-on-surface-variant font-body text-label-sm';
+        }
+        syncUI();
+      });
+
+      currencySelect.addEventListener('change', function () {
+        state.currency = currencySelect.value;
+        syncUI();
+      });
+
+      roundsInput.addEventListener('change', function () {
+        const val = Math.min(20000, Math.max(1, Number(roundsInput.value) || 1));
+        roundsInput.value = String(val);
+        state.maxRounds = val;
+        syncUI();
+      });
+
+      toggleKeyVis.addEventListener('click', function () {
+        const isPwd = apiKeyInput.type === 'password';
+        apiKeyInput.type = isPwd ? 'text' : 'password';
+        keyVisIcon.textContent = isPwd ? 'visibility_off' : 'visibility';
+      });
+
+      checkStatusBtn.addEventListener('click', function () {
+        if (apiKeyInput.value.trim().length === 0) {
+          showError('Please paste your Stake API key before checking LIVE status.');
+          return;
+        }
+        hideError();
+        state.connected = true;
+        connBadge.innerHTML = '<span class="material-symbols-outlined" style="font-variation-settings: \'FILL\' 1;">check_circle</span><span>Connected • 42ms</span>';
+        connBadge.className = 'inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container border border-dark-success text-dark-success font-body text-label-sm';
+        syncUI();
+      });
+
+      stopOnHitToggle.addEventListener('change', function () {
+        state.stopOnHit = stopOnHitToggle.checked;
+      });
+
+      function stepSimRoll() {
+        if (!state.running) return;
+        state.round += 1;
+        const bet = state.nextBet;
+        const roll = Number((Math.random() * 99.99).toFixed(2));
+        const won = roll < state.chance;
+        const mult = 49.5;
+        const pnl = won ? Number((bet * (mult - 1)).toFixed(4)) : Number((-bet).toFixed(4));
+
+        state.balance = Number((state.balance + pnl).toFixed(4));
+        state.netPnl = Number((state.netPnl + pnl).toFixed(4));
+        state.totalWagered = Number((state.totalWagered + bet).toFixed(4));
+
+        if (won) {
+          state.wins += 1;
+          state.consecutiveLosses = 0;
+          state.consecutiveWins += 1;
+          state.nextBet = state.baseBet;
+        } else {
+          state.losses += 1;
+          state.consecutiveLosses += 1;
+          state.consecutiveWins = 0;
+          state.maxLossStreak = Math.max(state.maxLossStreak, state.consecutiveLosses);
+          state.nextBet = Number((bet * state.lossMul).toFixed(4));
+        }
+
+        const tr = document.createElement('tr');
+        const outcomeBadge = won
+          ? '<span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-success-container text-dark-on-success-container font-body text-label-sm">WON</span>'
+          : '<span class="px-gutter-sm py-gutter-xs rounded-full bg-dark-danger-container text-dark-on-danger-container font-body text-label-sm">LOST</span>';
+        const pnlClass = won ? 'text-dark-success' : 'text-dark-danger';
+        const pnlStr = (pnl >= 0 ? '+' : '') + pnl.toFixed(4);
+        const rollClass = won ? 'text-neon-gold' : 'text-dark-on-surface';
+
+        tr.innerHTML =
+          '<td class="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#' + state.round + '</td>' +
+          '<td class="px-gutter-md py-gutter-sm ' + rollClass + '">' + roll.toFixed(2) + '</td>' +
+          '<td class="px-gutter-md py-gutter-sm">' + outcomeBadge + '</td>' +
+          '<td class="px-gutter-md py-gutter-sm text-dark-tertiary">PROFIT</td>' +
+          '<td class="px-gutter-md py-gutter-sm text-right">' + bet.toFixed(4) + '</td>' +
+          '<td class="px-gutter-md py-gutter-sm text-right">' + mult.toFixed(2) + 'x</td>' +
+          '<td class="px-gutter-md py-gutter-sm text-right ' + pnlClass + '">' + pnlStr + '</td>' +
+          '<td class="px-gutter-md py-gutter-sm text-right">' + state.balance.toFixed(4) + '</td>';
+
+        rollsTbody.insertBefore(tr, rollsTbody.firstChild);
+        while (rollsTbody.children.length > 20) {
+          rollsTbody.removeChild(rollsTbody.lastChild);
+        }
+        feedCountBadge.textContent = rollsTbody.children.length + ' rolls';
+
+        if (typeof window.__pushGraphPoint === 'function') {
+          window.__pushGraphPoint({
+            round: state.round,
+            pnl: state.netPnl,
+            balance: state.balance,
+            roll: roll,
+            won: won
+          });
+        }
+
+        if (state.stopRequested || (state.stopOnHit && won) || state.round >= state.maxRounds) {
+          clearInterval(state.timer);
+          state.running = false;
+          state.stopRequested = false;
+        }
+        syncUI();
+      }
+
+      startBtn.addEventListener('click', function () {
+        if (state.running) return;
+        if (state.execMode === 'LIVE' && (!state.connected || !apiKeyInput.value.trim())) {
+          showError('LIVE mode requires a valid Stake API key and status check.');
+          return;
+        }
+        hideError();
+        state.running = true;
+        state.stopRequested = false;
+        syncUI();
+        state.timer = setInterval(stepSimRoll, 550);
+      });
+
+      stopBtn.addEventListener('click', function () {
+        if (!state.running) return;
+        state.stopRequested = true;
+        syncUI();
+      });
+
+      syncUI();
+
+      // BET INFORMATION modal on row click
+      const betModal = document.createElement('div');
+      betModal.id = 'bet-info-modal';
+      betModal.hidden = true;
+      betModal.setAttribute('role', 'dialog');
+      betModal.setAttribute('aria-modal', 'true');
+      betModal.className = 'fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-dark-scrim/80';
+      betModal.innerHTML =
+        '<div class="w-full max-w-lg rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-md shadow-2xl">' +
+        '  <div class="flex items-start justify-between gap-gutter-md">' +
+        '    <div class="flex flex-col gap-gutter-xs">' +
+        '      <span data-design-text-token="label-sm" class="font-body text-label-sm uppercase tracking-wider text-dark-on-surface-variant">BET INFORMATION</span>' +
+        '      <div class="flex flex-wrap items-center gap-gutter-sm">' +
+        '        <span id="m-round" data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface tabular-nums leading-none">#42</span>' +
+        '        <span id="m-mode" data-design-text-token="label-sm" class="px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container-low border border-dark-outline-variant font-body text-label-sm uppercase text-dark-on-surface-variant">PROFIT</span>' +
+        '        <span id="m-outcome" data-design-text-token="label-sm" class="px-gutter-sm py-gutter-xs rounded-sm bg-dark-danger-container text-dark-on-danger-container font-body text-label-sm uppercase">LOSS</span>' +
+        '      </div>' +
+        '    </div>' +
+        '    <button id="m-close" type="button" aria-label="Close bet information" class="inline-flex items-center justify-center w-9 h-9 rounded-lg text-dark-on-surface-variant hover:text-dark-on-surface hover:bg-dark-surface-container-high transition-colors duration-state-change"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>' +
+        '  </div>' +
+        '  <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">' +
+        '    <div class="p-gutter-md rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs"><span class="font-body text-label-sm uppercase text-dark-on-surface-variant">ROLL</span><span id="m-roll" class="font-mono text-mono-md text-dark-danger tabular-nums">37.09</span></div>' +
+        '    <div class="p-gutter-md rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs"><span class="font-body text-label-sm uppercase text-dark-on-surface-variant">CHANCE</span><span id="m-chance" class="font-mono text-mono-md text-dark-on-surface tabular-nums">2.00%</span></div>' +
+        '    <div class="p-gutter-md rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs"><span class="font-body text-label-sm uppercase text-dark-on-surface-variant">TARGET</span><span id="m-target" class="font-mono text-mono-md text-dark-on-surface tabular-nums">over 98.00</span></div>' +
+        '    <div class="p-gutter-md rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs"><span class="font-body text-label-sm uppercase text-dark-on-surface-variant">BET</span><span id="m-bet" class="font-mono text-mono-md text-neon-gold tabular-nums">0.0010 TRX</span></div>' +
+        '    <div class="p-gutter-md rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs"><span class="font-body text-label-sm uppercase text-dark-on-surface-variant">PAYOUT</span><span id="m-payout" class="font-mono text-mono-md text-dark-on-surface-variant tabular-nums">—</span></div>' +
+        '    <div class="p-gutter-md rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs"><span class="font-body text-label-sm uppercase text-dark-on-surface-variant">P/L</span><span id="m-pnl" class="font-mono text-mono-md text-dark-danger tabular-nums">-0.0010 TRX</span></div>' +
+        '    <div class="p-gutter-md rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs"><span class="font-body text-label-sm uppercase text-dark-on-surface-variant">BALANCE</span><span id="m-balance" class="font-mono text-mono-md text-dark-on-surface tabular-nums">2.5495 TRX</span></div>' +
+        '    <div class="p-gutter-md rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs"><span class="font-body text-label-sm uppercase text-dark-on-surface-variant">EQUITY</span><span id="m-equity" class="font-mono text-mono-md text-dark-on-surface tabular-nums">2.5495 TRX</span></div>' +
+        '    <div class="p-gutter-md rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs"><span class="font-body text-label-sm uppercase text-dark-on-surface-variant">CON. LOSS</span><span id="m-conloss" class="font-mono text-mono-md text-dark-danger tabular-nums">0</span></div>' +
+        '  </div>' +
+        '  <div class="px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-low border border-dark-outline-variant"><span id="m-betid" class="font-body text-body-md text-dark-on-surface-variant">ไม่มี bet id — รอบจำลอง (SIM) หรือ API ไม่ได้ส่งมา</span></div>' +
+        '</div>';
+      document.body.appendChild(betModal);
+
+      document.getElementById('m-close').addEventListener('click', function () { betModal.hidden = true; });
+      betModal.addEventListener('click', function (e) { if (e.target === betModal) betModal.hidden = true; });
+
+      rollsTbody.classList.add('cursor-pointer');
+      rollsTbody.addEventListener('click', function (e) {
+        const tr = e.target.closest('tr');
+        if (!tr) return;
+        const cells = tr.querySelectorAll('td');
+        if (cells.length < 8) return;
+        const round = cells[0].textContent.trim();
+        const roll = cells[1].textContent.trim();
+        const won = cells[2].textContent.trim().toUpperCase() === 'WON';
+        const mode = cells[3].textContent.trim();
+        const bet = cells[4].textContent.trim();
+        const pnl = cells[6].textContent.trim();
+        const bal = cells[7].textContent.trim();
+
+        document.getElementById('m-round').textContent = round;
+        document.getElementById('m-mode').textContent = mode;
+        const outEl = document.getElementById('m-outcome');
+        outEl.textContent = won ? 'WON' : 'LOSS';
+        outEl.className = won
+          ? 'px-gutter-sm py-gutter-xs rounded-sm bg-dark-success-container text-dark-on-success-container font-body text-label-sm uppercase'
+          : 'px-gutter-sm py-gutter-xs rounded-sm bg-dark-danger-container text-dark-on-danger-container font-body text-label-sm uppercase';
+
+        const rollEl = document.getElementById('m-roll');
+        rollEl.textContent = roll;
+        rollEl.className = 'font-mono text-mono-md tabular-nums ' + (won ? 'text-dark-success' : 'text-dark-danger');
+
+        const multVal = parseFloat(cells[5].textContent.trim()) || 49.5;
+        const rowChance = Math.min(98, Math.max(0.01, 99 / multVal));
+        const cur = state.currency.toUpperCase();
+
+        document.getElementById('m-chance').textContent = rowChance.toFixed(2) + '%';
+        document.getElementById('m-target').textContent = mode === 'WAGER' ? 'under ' + rowChance.toFixed(2) : 'over ' + (100 - rowChance).toFixed(2);
+        document.getElementById('m-bet').textContent = bet + ' ' + cur;
+        const payEl = document.getElementById('m-payout');
+        payEl.textContent = won ? (parseFloat(bet) + parseFloat(pnl)).toFixed(4) + ' ' + cur : '—';
+        payEl.className = 'font-mono text-mono-md tabular-nums ' + (won ? 'text-dark-success' : 'text-dark-on-surface-variant');
+        const pnlEl = document.getElementById('m-pnl');
+        pnlEl.textContent = pnl + ' ' + cur;
+        pnlEl.className = 'font-mono text-mono-md tabular-nums ' + (won ? 'text-dark-success' : 'text-dark-danger');
+        document.getElementById('m-balance').textContent = bal + ' ' + cur;
+        document.getElementById('m-equity').textContent = (parseFloat(bal) + state.vault).toFixed(4) + ' ' + cur;
+        document.getElementById('m-conloss').textContent = won ? '0' : String(state.consecutiveLosses || 1);
+        document.getElementById('m-betid').textContent = state.execMode === 'LIVE'
+          ? 'bet_id: stake-dice-' + round.replace('#', '') + '-9f8b'
+          : 'ไม่มี bet id — รอบจำลอง (SIM) หรือ API ไม่ได้ส่งมา';
+        betModal.hidden = false;
+      });
+
+      // Interactive Session Graph Controller
+      const graphSvg = document.getElementById('session-graph-svg');
+      const graphCanvasWrap = document.getElementById('graph-canvas-wrap');
+      const graphTooltip = document.getElementById('graph-tooltip');
+      const graphTtBalance = document.getElementById('graph-tt-balance');
+      const graphTtRoll = document.getElementById('graph-tt-roll');
+      const graphSummaryPill = document.getElementById('graph-summary-pill');
+      const graphRangeLabel = document.getElementById('graph-range-label');
+      const graphHoverReadout = document.getElementById('graph-hover-readout');
+      const graphYScaleBtn = document.getElementById('graph-yscale-btn');
+      const metricBtns = Array.from(document.querySelectorAll('.graph-metric-btn'));
+      const scaleBtns = Array.from(document.querySelectorAll('.graph-scale-btn'));
+
+      const graphState = {
+        metric: 'pnl',
+        scale: '50',
+        yZero: false,
+        points: [],
+        activeCoords: [],
+        latestText: ''
+      };
+
+      // Seed 42 realistic initial rounds ending at #42 (+0.0495 PnL, 2.5495 Balance)
+      (function seedInitialGraph() {
+        let cumPnl = 0;
+        const startBal = 2.5000;
+        const winsAt = { 7: 0.012, 14: 0.018, 23: 0.025, 31: -0.004, 38: -0.011, 42: 0.0495 };
+        for (let r = 1; r <= 42; r++) {
+          let roll = Number(((r * 17.3) % 99.99).toFixed(2));
+          let won = false;
+          if (r === 42) {
+            roll = 1.97;
+            won = true;
+            cumPnl = 0.0495;
+          } else if (winsAt[r] !== undefined) {
+            won = winsAt[r] > 0;
+            roll = won ? 1.45 : 64.12;
+            cumPnl = Number((cumPnl + (won ? 0.014 : -0.003)).toFixed(4));
+          } else {
+            cumPnl = Number((cumPnl - 0.001).toFixed(4));
+          }
+          graphState.points.push({
+            round: r,
+            pnl: cumPnl,
+            balance: Number((startBal + cumPnl).toFixed(4)),
+            roll: roll,
+            won: won
+          });
+        }
+      })();
+
+      function formatVal(metric, val) {
+        if (metric === 'roll') return val.toFixed(2);
+        const prefix = (metric === 'pnl' && val > 0) ? '+' : '';
+        return prefix + val.toFixed(4) + ' ' + state.currency;
+      }
+
+      function renderGraph() {
+        const all = graphState.points;
+        const limit = graphState.scale === 'ALL' ? all.length : Number(graphState.scale);
+        const slice = all.slice(-limit);
+        if (!slice.length) return;
+
+        const W = 800;
+        const H = 220;
+        const padL = 68;
+        const padR = 16;
+        const padT = 16;
+        const padB = 26;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+
+        const vals = slice.map(function (p) { return p[graphState.metric]; });
+        let minV = Math.min.apply(null, vals);
+        let maxV = Math.max.apply(null, vals);
+
+        if (graphState.metric === 'roll') {
+          minV = 0;
+          maxV = 100;
+        } else {
+          if (graphState.yZero) {
+            minV = Math.min(0, minV);
+            maxV = Math.max(0, maxV);
+          }
+          if (maxV === minV) {
+            maxV += 0.01;
+            minV -= 0.01;
+          } else {
+            const pad = (maxV - minV) * 0.12;
+            minV -= pad;
+            maxV += pad;
+          }
+        }
+
+        function xAt(i) {
+          if (slice.length === 1) return padL + plotW / 2;
+          return padL + (i / (slice.length - 1)) * plotW;
+        }
+        function yAt(v) {
+          return padT + plotH - ((v - minV) / (maxV - minV)) * plotH;
+        }
+
+        let svg = '';
+        // Horizontal gridlines (4 steps)
+        for (let g = 0; g <= 3; g++) {
+          const v = minV + ((maxV - minV) * g) / 3;
+          const y = yAt(v).toFixed(1);
+          const lbl = graphState.metric === 'roll' ? v.toFixed(0) : v.toFixed(3);
+          svg += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="#242C3D" stroke-width="1" />';
+          svg += '<text x="' + (padL - 8) + '" y="' + (Number(y) + 4) + '" text-anchor="end" fill="#94A3B8" font-family="Spline Sans Mono, monospace" font-size="11">' + lbl + '</text>';
+        }
+
+        // Zero baseline for PnL
+        if (graphState.metric === 'pnl' && minV < 0 && maxV > 0) {
+          const zy = yAt(0).toFixed(1);
+          svg += '<line x1="' + padL + '" y1="' + zy + '" x2="' + (W - padR) + '" y2="' + zy + '" stroke="#64748B" stroke-width="1" stroke-dasharray="4 4" />';
+        }
+
+        // Target chance threshold line for Roll view
+        if (graphState.metric === 'roll') {
+          const ty = yAt(state.chance).toFixed(1);
+          svg += '<line x1="' + padL + '" y1="' + ty + '" x2="' + (W - padR) + '" y2="' + ty + '" stroke="#22D3EE" stroke-width="1" stroke-dasharray="4 4" />';
+        }
+
+        const coords = slice.map(function (p, idx) {
+          return { x: xAt(idx), y: yAt(p[graphState.metric]), p: p };
+        });
+        const polyPts = coords.map(function (c) { return c.x.toFixed(1) + ',' + c.y.toFixed(1); }).join(' ');
+
+        const lastVal = slice[slice.length - 1][graphState.metric];
+        let strokeColor = '#22D3EE';
+        let fillColor = 'rgba(34, 211, 238, 0.12)';
+        if (graphState.metric === 'pnl') {
+          strokeColor = lastVal >= 0 ? '#34D399' : '#F87171';
+          fillColor = lastVal >= 0 ? 'rgba(52, 211, 153, 0.12)' : 'rgba(248, 113, 113, 0.12)';
+        }
+
+        const baseLineY = (graphState.metric === 'pnl' && minV <= 0 && maxV >= 0) ? yAt(0) : (padT + plotH);
+        const areaPts = coords[0].x.toFixed(1) + ',' + baseLineY.toFixed(1) + ' ' + polyPts + ' ' + coords[coords.length - 1].x.toFixed(1) + ',' + baseLineY.toFixed(1);
+
+        svg += '<polygon points="' + areaPts + '" fill="' + fillColor + '" />';
+        svg += '<polyline points="' + polyPts + '" fill="none" stroke="' + strokeColor + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />';
+
+        // Interactive data dots
+        coords.forEach(function (c, idx) {
+          const dotColor = c.p.won ? '#34D399' : (graphState.metric === 'roll' ? '#F87171' : strokeColor);
+          const rSize = (idx === coords.length - 1 || c.p.won) ? '3.5' : '2.2';
+          svg += '<circle cx="' + c.x.toFixed(1) + '" cy="' + c.y.toFixed(1) + '" r="' + rSize + '" fill="' + dotColor + '" data-g-idx="' + idx + '" class="cursor-pointer" />';
+        });
+
+        // Hover crosshair + active point ring (hidden until mousemove)
+        svg += '<line id="graph-crosshair-line" x1="0" y1="' + padT + '" x2="0" y2="' + (padT + plotH) + '" stroke="#64748B" stroke-width="1" stroke-dasharray="3 3" opacity="0" />';
+        svg += '<circle id="graph-active-dot" cx="0" cy="0" r="5" fill="#22D3EE" stroke="#0B0E14" stroke-width="2" opacity="0" />';
+
+        // X-axis first & last round labels
+        svg += '<text x="' + padL + '" y="' + (H - 4) + '" text-anchor="start" fill="#94A3B8" font-family="Spline Sans Mono, monospace" font-size="11">#' + slice[0].round + '</text>';
+        svg += '<text x="' + (W - padR) + '" y="' + (H - 4) + '" text-anchor="end" fill="#94A3B8" font-family="Spline Sans Mono, monospace" font-size="11">#' + slice[slice.length - 1].round + '</text>';
+
+        graphSvg.innerHTML = svg;
+        graphState.activeCoords = coords;
+
+        const latest = slice[slice.length - 1];
+        graphSummaryPill.textContent = formatVal(graphState.metric, latest[graphState.metric]);
+        graphSummaryPill.className = 'px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-low border border-dark-outline-variant font-mono text-mono-sm tabular-nums ' +
+          (graphState.metric === 'pnl' ? (latest.pnl >= 0 ? 'text-dark-success' : 'text-dark-danger') : 'text-neon-gold');
+        graphRangeLabel.textContent = (graphState.scale === 'ALL' ? 'Showing all ' : 'Showing last ' + graphState.scale + ' ') + 'rounds (' + all.length + ' recorded)';
+        graphState.latestText = 'Latest: #' + latest.round + ' · ' + formatVal(graphState.metric, latest[graphState.metric]);
+        graphHoverReadout.textContent = graphState.latestText;
+      }
+
+      graphSvg.addEventListener('mousemove', function (e) {
+        const coords = graphState.activeCoords;
+        if (!coords || !coords.length) return;
+        const svgRect = graphSvg.getBoundingClientRect();
+        const wrapRect = graphCanvasWrap.getBoundingClientRect();
+        if (!svgRect.width) return;
+
+        const svgX = ((e.clientX - svgRect.left) / svgRect.width) * 800;
+        let nearest = coords[0];
+        let minDist = Math.abs(svgX - nearest.x);
+        for (let i = 1; i < coords.length; i++) {
+          const d = Math.abs(svgX - coords[i].x);
+          if (d < minDist) {
+            minDist = d;
+            nearest = coords[i];
+          }
+        }
+
+        const p = nearest.p;
+        const isPositive = p.pnl >= 0;
+        const cur = state.currency.toUpperCase();
+
+        const crosshair = document.getElementById('graph-crosshair-line');
+        const activeDot = document.getElementById('graph-active-dot');
+        if (crosshair) {
+          crosshair.setAttribute('x1', nearest.x.toFixed(1));
+          crosshair.setAttribute('x2', nearest.x.toFixed(1));
+          crosshair.setAttribute('opacity', '1');
+        }
+        if (activeDot) {
+          activeDot.setAttribute('cx', nearest.x.toFixed(1));
+          activeDot.setAttribute('cy', nearest.y.toFixed(1));
+          activeDot.setAttribute('fill', isPositive ? '#34D399' : '#F87171');
+          activeDot.setAttribute('opacity', '1');
+        }
+
+        graphTtBalance.textContent = p.balance.toFixed(4) + ' ' + cur;
+        graphTtBalance.className = 'font-mono text-mono-lg tabular-nums leading-none ' + (isPositive ? 'text-dark-success' : 'text-dark-danger');
+        graphTtRoll.textContent = 'Roll: ' + p.roll.toFixed(2) + ' · #' + p.round;
+
+        graphTooltip.hidden = false;
+        const ttW = graphTooltip.offsetWidth || 150;
+        const ttH = graphTooltip.offsetHeight || 56;
+        const pxX = (svgRect.left - wrapRect.left) + (nearest.x / 800) * svgRect.width;
+        const pxY = (svgRect.top - wrapRect.top) + (nearest.y / 220) * svgRect.height;
+
+        let leftPos = pxX + 12;
+        if (leftPos + ttW > wrapRect.width - 8) {
+          leftPos = Math.max(8, pxX - ttW - 12);
+        }
+        let topPos = pxY - ttH - 10;
+        if (topPos < 8) {
+          topPos = Math.min(wrapRect.height - ttH - 8, pxY + 12);
+        }
+        graphTooltip.style.left = leftPos + 'px';
+        graphTooltip.style.top = topPos + 'px';
+
+        graphHoverReadout.textContent = '#' + p.round + ' · ' + formatVal(graphState.metric, p[graphState.metric]) + (p.won ? ' (WON)' : ' (LOSS)');
+      });
+
+      graphSvg.addEventListener('mouseleave', function () {
+        graphTooltip.hidden = true;
+        const crosshair = document.getElementById('graph-crosshair-line');
+        const activeDot = document.getElementById('graph-active-dot');
+        if (crosshair) crosshair.setAttribute('opacity', '0');
+        if (activeDot) activeDot.setAttribute('opacity', '0');
+        if (graphState.latestText) graphHoverReadout.textContent = graphState.latestText;
+      });
+
+      metricBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          graphState.metric = btn.getAttribute('data-graph-metric');
+          metricBtns.forEach(function (b) {
+            const on = b === btn;
+            b.className = on
+              ? 'graph-metric-btn px-gutter-sm py-gutter-xs rounded bg-neon-gold text-on-neon-gold font-body text-label-sm uppercase transition-colors duration-state-change'
+              : 'graph-metric-btn px-gutter-sm py-gutter-xs rounded bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-body text-label-sm uppercase transition-colors duration-state-change';
+          });
+          renderGraph();
+        });
+      });
+
+      scaleBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          graphState.scale = btn.getAttribute('data-graph-scale');
+          scaleBtns.forEach(function (b) {
+            const on = b === btn;
+            b.className = on
+              ? 'graph-scale-btn px-gutter-sm py-gutter-xs rounded bg-dark-primary-container text-dark-on-primary-container font-mono text-mono-sm transition-colors duration-state-change'
+              : 'graph-scale-btn px-gutter-sm py-gutter-xs rounded bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface font-mono text-mono-sm transition-colors duration-state-change';
+          });
+          renderGraph();
+        });
+      });
+
+      graphYScaleBtn.addEventListener('click', function () {
+        graphState.yZero = !graphState.yZero;
+        graphYScaleBtn.textContent = graphState.yZero ? 'Y: ZERO' : 'Y: AUTO';
+        renderGraph();
+      });
+
+      window.__pushGraphPoint = function (pt) {
+        graphState.points.push(pt);
+        renderGraph();
+      };
+
+      window.__resetGraph = function () {
+        graphState.points = [{
+          round: 0,
+          pnl: 0,
+          balance: state.balance,
+          roll: 0,
+          won: true
+        }];
+        renderGraph();
+      };
+
+      renderGraph();
+    })();
+  </script>
+
+
+</body></html>

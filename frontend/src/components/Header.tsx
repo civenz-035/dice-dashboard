@@ -1,24 +1,34 @@
 import { useEffect, useState } from 'react'
 import type { TabType } from '../App'
 import TabNavigation from './TabNavigation'
+import { FUSION_KEY } from '../lib/fusion'
 
 interface HeaderProps {
   activeTab: TabType
   onTabChange: (tab: TabType) => void
 }
 
+type ApiState = 'checking' | 'online' | 'offline'
+
 const Header = ({ activeTab, onTabChange }: HeaderProps) => {
-  const [apiState, setApiState] = useState<'checking' | 'online' | 'offline'>('checking')
+  const [apiState, setApiState] = useState<ApiState>('checking')
+  const [latency, setLatency] = useState<number | null>(null)
+  const [currency, setCurrency] = useState('TRX')
 
   useEffect(() => {
     let alive = true
     const check = () => {
+      const started = performance.now()
       fetch('/api/health', { cache: 'no-store' })
         .then((res) => {
-          if (alive) setApiState(res.ok ? 'online' : 'offline')
+          if (!alive) return
+          setLatency(Math.max(1, Math.round(performance.now() - started)))
+          setApiState(res.ok ? 'online' : 'offline')
         })
         .catch(() => {
-          if (alive) setApiState('offline')
+          if (!alive) return
+          setLatency(null)
+          setApiState('offline')
         })
     }
     check()
@@ -29,36 +39,95 @@ const Header = ({ activeTab, onTabChange }: HeaderProps) => {
     }
   }, [])
 
-  const dotClass =
-    apiState === 'online'
-      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
-      : apiState === 'offline'
-        ? 'bg-amber-400'
-        : 'bg-gray-400 animate-pulse'
+  useEffect(() => {
+    const read = () => {
+      try {
+        const raw = localStorage.getItem(FUSION_KEY)
+        if (raw) {
+          const cfg = JSON.parse(raw)
+          if (cfg?.currency) setCurrency(String(cfg.currency).toUpperCase())
+        }
+      } catch {
+        /* keep last known currency */
+      }
+    }
+    read()
+    window.addEventListener('focus', read)
+    window.addEventListener('storage', read)
+    window.addEventListener('dice-lab-config-saved', read)
+    return () => {
+      window.removeEventListener('focus', read)
+      window.removeEventListener('storage', read)
+      window.removeEventListener('dice-lab-config-saved', read)
+    }
+  }, [])
 
-  const label =
-    apiState === 'online' ? 'API Online' : apiState === 'offline' ? 'SIM Only' : 'Checking…'
+  const online = apiState === 'online'
+  const badgeClass = online
+    ? 'border-dark-success text-dark-success bg-dark-surface-container'
+    : apiState === 'offline'
+      ? 'border-dark-success text-dark-success bg-dark-surface-container'
+      : 'border-dark-outline-variant text-dark-on-surface-variant bg-dark-surface-container'
+
+  const badgeText =
+    apiState === 'online'
+      ? `Connected${latency !== null ? ` • ${latency}ms` : ''}`
+      : apiState === 'offline'
+        ? 'SIM Ready'
+        : 'Checking…'
 
   return (
-    <header className="flex items-center justify-between gap-3 py-2.5 border-b border-border shrink-0">
-      <div className="flex items-center gap-2.5 shrink-0">
-        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-accent to-accent2 text-white flex items-center justify-center text-base shadow-md shadow-accent/25">
-          💎
-        </div>
-        <div className="hidden md:block leading-tight">
-          <div className="text-sm font-bold text-text tracking-tight">Dice Lab</div>
-          <div className="text-[10px] text-muted">Fusion Engine</div>
-        </div>
-      </div>
+    <header className="w-full shrink-0 border-b border-dark-outline-variant bg-dark-surface-container-lowest">
+      <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-lg pt-gutter-md flex flex-col gap-gutter-md">
+        {/* Top Bar: Brand + Live/Sim Status */}
+        <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+          <div className="flex items-center gap-gutter-sm">
+            <div className="w-10 h-10 rounded-lg bg-dark-primary-container text-neon-gold flex items-center justify-center border border-neon-gold">
+              <span
+                className="material-symbols-outlined"
+                style={{ fontVariationSettings: "'FILL' 1" }}
+                aria-hidden="true"
+              >
+                casino
+              </span>
+            </div>
+            <div className="flex flex-col">
+              <span className="font-headline text-headline-md text-neon-gold leading-none">DICE LAB</span>
+              <span className="font-body text-label-sm text-dark-on-surface-variant uppercase tracking-widest">
+                Fusion Bot · Stake.bz
+              </span>
+            </div>
+          </div>
 
-      <TabNavigation activeTab={activeTab} onTabChange={onTabChange} />
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <span
+              className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-body text-label-sm ${badgeClass}`}
+              title={
+                online
+                  ? `/api/health OK${latency !== null ? ` · ${latency}ms` : ''}`
+                  : 'Backend unreachable — Local SIM ใช้ได้ปกติ'
+              }
+            >
+              <span
+                className="material-symbols-outlined"
+                style={{ fontVariationSettings: "'FILL' 1" }}
+                aria-hidden="true"
+              >
+                {apiState === 'checking' ? 'progress_activity' : 'check_circle'}
+              </span>
+              <span>{badgeText}</span>
+            </span>
+            <span
+              className="inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-high border border-dark-outline-variant font-mono text-mono-sm text-neon-gold uppercase"
+              title="Stake currency"
+            >
+              {currency}
+            </span>
+          </div>
+        </div>
 
-      <div
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-border shrink-0"
-        title={apiState === 'online' ? '/api/health OK' : 'Backend unreachable — SIM mode available'}
-      >
-        <span className={`w-2 h-2 rounded-full ${dotClass}`} />
-        <span className="text-[11px] font-mono text-muted hidden sm:inline">{label}</span>
+        {/* 5-Tab Navigation */}
+        <TabNavigation activeTab={activeTab} onTabChange={onTabChange} />
       </div>
     </header>
   )

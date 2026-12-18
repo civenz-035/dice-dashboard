@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   type FusionConfig,
   type FusionRoll,
@@ -8,6 +8,7 @@ import {
   LIVE_CREDS_SYNC_EVENT,
   allowedLossesFor,
   affordableLosses,
+  clearSimSession,
   createFusionState,
   fmtMoney,
   fusionTotalPnl,
@@ -19,7 +20,9 @@ import {
   resetFusionProgression,
   saveFusionConfig,
   saveFusionConfigToEnv,
+  saveLiveApiKey,
   saveLiveBalances,
+  saveLiveRounds,
   saveSimSession,
   stepFusion,
   syncFusionConfigFromEnv,
@@ -45,6 +48,14 @@ import {
   loadMetricVisibility,
   saveMetricVisibility,
 } from '../lib/monitorPrefs'
+import BetInfoModal from './BetInfoModal'
+import {
+  EMERGENCY_STOP_EVENT,
+  SETTINGS_SYNC_EVENT,
+  loadSettings,
+  playAlertSound,
+  type AppSettings,
+} from '../lib/settings'
 
 type Status = 'stopped' | 'running' | 'paused' | 'finished' | 'replaying'
 type RunMode = 'sim' | 'live'
@@ -208,7 +219,7 @@ const buildLiveState = (cfg: FusionConfig, meta: LiveMeta, rolls: LiveRoll[]): F
   return s
 }
 
-/** Click-through detail for a single round (SIM or LIVE). */
+/** Click-through detail for a single round (SIM or LIVE) — shared BET INFORMATION card. */
 const RollDetailCard = ({
   roll,
   currency,
@@ -217,116 +228,27 @@ const RollDetailCard = ({
   roll: FusionRoll
   currency: string
   onClose: () => void
-}) => {
-  const target = 100 - roll.chance
-  const gross = roll.win ? roll.bet * (roll.payout > 0 ? roll.payout : 1) : 0
-  const cells: Array<{ label: string; value: string; tone?: string }> = [
-    { label: 'Roll', value: roll.roll.toFixed(2), tone: roll.win ? 'text-green-400' : 'text-red-400' },
-    { label: 'Chance', value: `${roll.chance.toFixed(2)}%` },
-    { label: 'Target', value: `over ${target.toFixed(2)}` },
-    { label: 'Bet', value: `${fmtMoney(roll.bet)} ${currency}`, tone: 'text-cyan-300' },
-    {
-      label: 'Payout',
-      value: roll.win ? `${roll.payout.toFixed(4)}× = ${fmtMoney(gross)}` : '—',
-      tone: roll.win ? 'text-green-400' : 'text-gray-500',
-    },
-    {
-      label: 'P/L',
-      value: `${roll.pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(roll.pnl))} ${currency}`,
-      tone: roll.pnl >= 0 ? 'text-green-400' : 'text-red-400',
-    },
-    { label: 'Balance', value: `${fmtMoney(roll.balance)} ${currency}` },
-    { label: 'Equity', value: `${fmtMoney(roll.balance + roll.vault)} ${currency}` },
-    ...(roll.conLoss !== undefined
-      ? [
-          roll.win
-            ? {
-                label: 'Cycle Step',
-                value: `#${roll.conLoss + 1} (${roll.conLoss} losses)`,
-                tone: 'text-emerald-400',
-              }
-            : {
-                label: 'Con. Loss',
-                value: `${roll.conLoss}`,
-                tone: 'text-red-400',
-              },
-        ]
-      : []),
-  ]
-
-  return (
-    <div
-      className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm grid place-items-center p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Bet #${roll.round}`}
-    >
-      <div
-        className="w-full max-w-sm bg-gray-950 border border-gray-800 rounded-2xl p-4 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-2 mb-3">
-          <div>
-            <div className="text-[10px] uppercase tracking-wider text-gray-500">Bet information</div>
-            <div className="flex items-center gap-2 mt-0.5">
-              <span className="font-mono text-lg font-bold text-white">#{roll.round}</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded border border-gray-700 text-gray-400">
-                {roll.mode}
-              </span>
-              <span
-                className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
-                  roll.win ? 'bg-green-500/15 text-green-400' : 'bg-red-500/15 text-red-400'
-                }`}
-              >
-                {roll.win ? 'WIN' : 'LOSS'}
-              </span>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-gray-500 hover:text-white p-1 -mt-1 -mr-1"
-            title="Close (Esc)"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-1.5">
-          {cells.map((c) => (
-            <div key={c.label} className="bg-gray-900/60 border border-gray-800 rounded-lg px-2 py-1.5">
-              <div className="text-[9px] uppercase tracking-wider text-gray-500">{c.label}</div>
-              <div className={`font-mono text-[11px] font-bold truncate ${c.tone ?? 'text-gray-200'}`}>
-                {c.value}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-2 rounded-lg border border-gray-800 bg-gray-900/40 px-2 py-1.5">
-          {roll.betId ? (
-            <>
-              <div className="flex items-center justify-between gap-2 text-[10px]">
-                <span className="text-gray-500">Stake bet id</span>
-                <span className="font-mono text-gray-300 break-all text-right">{roll.betId}</span>
-              </div>
-              {roll.nonce !== undefined && (
-                <div className="flex items-center justify-between gap-2 text-[10px] mt-0.5">
-                  <span className="text-gray-500">Nonce</span>
-                  <span className="font-mono text-gray-300">{roll.nonce}</span>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="text-[10px] text-gray-600">
-              ไม่มี bet id — รอบจำลอง (SIM) หรือ API ไม่ได้ส่งมา
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
+}) => (
+  <BetInfoModal
+    currency={currency}
+    onClose={onClose}
+    info={{
+      round: roll.round,
+      mode: roll.mode,
+      win: roll.win,
+      roll: roll.roll,
+      chance: roll.chance,
+      bet: roll.bet,
+      payout: roll.payout,
+      pnl: roll.pnl,
+      balance: roll.balance,
+      vault: roll.vault,
+      conLoss: roll.conLoss,
+      betId: roll.betId,
+      nonce: roll.nonce,
+    }}
+  />
+)
 
 type MetricDetailRow = { label: string; value: string; tone?: string }
 
@@ -345,41 +267,44 @@ const MetricDetailSheet = ({
   onClose: () => void
 }) => (
   <div
-    className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+    className="fixed inset-0 z-[70] bg-dark-scrim/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-gutter-md"
     onClick={onClose}
     role="dialog"
     aria-modal="true"
     aria-label={`${title} detail`}
   >
     <div
-      className="w-full sm:max-w-sm max-h-[82vh] overflow-y-auto custom-scrollbar bg-gray-950 border-t sm:border border-gray-800 rounded-t-2xl sm:rounded-2xl p-4 shadow-2xl"
+      className="w-full sm:max-w-sm max-h-[82vh] overflow-y-auto bg-dark-surface-container border-t sm:border border-dark-outline-variant rounded-t-xl sm:rounded-xl p-gutter-lg shadow-2xl flex flex-col gap-gutter-md"
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div>
-          <div className="text-[10px] uppercase tracking-wider text-gray-500">Metric detail</div>
-          <div className="flex items-center gap-1.5 mt-0.5">
+      <div className="flex items-start justify-between gap-gutter-sm">
+        <div className="flex flex-col gap-gutter-xs">
+          <span className="font-body text-label-sm uppercase text-dark-on-surface-variant">Metric detail</span>
+          <div className="flex items-center gap-gutter-xs">
             {icon && <span className="text-sm">{icon}</span>}
-            <span className="text-sm font-bold text-white">{title}</span>
+            <span className="font-body text-title-md text-dark-on-surface">{title}</span>
           </div>
         </div>
         <button
+          type="button"
           onClick={onClose}
-          className="text-gray-500 hover:text-white p-1 -mt-1 -mr-1"
-          title="Close"
+          aria-label="Close metric detail"
+          className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-dark-on-surface-variant hover:text-dark-on-surface hover:bg-dark-surface-container-high transition-colors"
         >
-          ✕
+          <span className="material-symbols-outlined" aria-hidden="true">
+            close
+          </span>
         </button>
       </div>
 
-      <div className="space-y-1">
+      <div className="flex flex-col gap-gutter-xs">
         {rows.map((r) => (
           <div
             key={r.label}
-            className="flex items-center justify-between gap-3 bg-gray-900/60 border border-gray-800 rounded-lg px-2 py-1.5"
+            className="flex items-center justify-between gap-gutter-md rounded-md bg-dark-surface-container-low border border-dark-outline-variant px-gutter-md py-gutter-sm"
           >
-            <span className="text-[10px] uppercase tracking-wider text-gray-500 shrink-0">{r.label}</span>
-            <span className={`font-mono text-[11px] font-bold text-right break-all ${r.tone ?? 'text-gray-200'}`}>
+            <span className="font-body text-label-sm uppercase text-dark-on-surface-variant shrink-0">{r.label}</span>
+            <span className={`font-mono text-mono-sm text-right break-all ${r.tone ?? 'text-dark-on-surface'}`}>
               {r.value}
             </span>
           </div>
@@ -387,7 +312,7 @@ const MetricDetailSheet = ({
       </div>
 
       {note && (
-        <div className="mt-2 rounded-lg border border-gray-800 bg-gray-900/40 px-2 py-1.5 text-[10px] text-gray-400">
+        <div className="rounded-md border border-dark-primary bg-dark-surface-container-low px-gutter-md py-gutter-sm font-body text-label-sm text-dark-on-surface-variant">
           {note}
         </div>
       )}
@@ -408,7 +333,15 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   const [panelOpen, setPanelOpen] = useState(false)
   const [detailRoll, setDetailRoll] = useState<FusionRoll | null>(null)
   const [detailMetric, setDetailMetric] = useState<MetricId | null>(null)
+  const [showHelp, setShowHelp] = useState(false)
   const [visibility, setVisibility] = useState<MetricVisibility>(() => loadMetricVisibility())
+  const [graphMode, setGraphMode] = useState<'pnl' | 'balance' | 'roll'>('balance')
+  const [graphRange, setGraphRange] = useState<'20' | '50' | '100' | 'all'>('all')
+  const [graphY, setGraphY] = useState<'auto' | 'zero'>('auto')
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => loadSettings())
+  const settingsRef = useRef<AppSettings>(appSettings)
+  settingsRef.current = appSettings
+  const soundRef = useRef<{ id: number | null; at: number }>({ id: null, at: 0 })
 
   // Live API state — key + liveRounds are configured in Fusion -> Live (localStorage).
   const apiReady = useApiReady()
@@ -419,18 +352,23 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   const [liveRounds, setLiveRounds] = useState(() => loadLiveRounds(config.maxRounds || 10))
   const [liveBalances, setLiveBalances] = useState<Record<string, number>>(() => loadLiveBalances())
   const [refreshingBalance, setRefreshingBalance] = useState(false)
-  const [currencyMenuOpen, setCurrencyMenuOpen] = useState(false)
-  const [currencySearch, setCurrencySearch] = useState('')
   const [chartHoverIdx, setChartHoverIdx] = useState<number | null>(null)
+  const [hoverPx, setHoverPx] = useState<{ x: number; y: number; flipX: boolean; flipY: boolean } | null>(null)
+  const [showApiKey, setShowApiKey] = useState(false)
+  const [replayNotice, setReplayNotice] = useState<string | null>(null)
+  const [autoOn, setAutoOn] = useState(() => Boolean((loadAutomationConfig() ?? DEFAULT_AUTOMATION).enabled))
+  const liveRoundsRef = useRef(liveRounds)
+  liveRoundsRef.current = liveRounds
+  const applyReplayRef = useRef<() => void>(() => {})
 
   const timerRef = useRef<ReturnType<typeof setInterval> | number | null>(null)
   const chartRef = useRef<HTMLDivElement | null>(null)
-  const currencyDropdownRef = useRef<HTMLDivElement | null>(null)
   const simRef = useRef<FusionState>(createFusionState(config))
   const simWinStreakRef = useRef(0)
   const simMaxWinStreakRef = useRef(0)
   const configRef = useRef<FusionConfig>(config)
   const statusRef = useRef<Status>('stopped')
+  const stopRef = useRef<() => void>(() => {})
   const speedRef = useRef(speed)
   const stopOnHitRef = useRef(false)
   const modeRef = useRef<RunMode>('sim')
@@ -488,6 +426,8 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
           balance: r.balance,
           vault: r.vault,
           mode: r.mode,
+          roll: r.roll,
+          conLoss: r.conLoss,
         })),
       })
     }
@@ -505,12 +445,15 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
       setLiveRounds(loadLiveRounds(fresh.maxRounds || 10))
       simRef.current = createFusionState(fresh)
       autoConfigRef.current = cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION)
+      setAutoOn(Boolean(autoConfigRef.current.enabled))
       autoStateRef.current = createAutomationState(fresh.startBalance)
       publish()
     }
     const syncAuto = () => {
+      const nextAuto = cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION)
+      setAutoOn(Boolean(nextAuto.enabled))
       if (statusRef.current === 'running') return
-      autoConfigRef.current = cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION)
+      autoConfigRef.current = nextAuto
     }
     const syncCreds = () => {
       setApiKey(loadLiveApiKey())
@@ -520,14 +463,18 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
       const detail = (ev as CustomEvent<Record<string, number>>).detail
       setLiveBalances(detail ?? loadLiveBalances())
     }
-    const handleOutsideClick = (ev: MouseEvent) => {
-      if (
-        currencyDropdownRef.current &&
-        !currencyDropdownRef.current.contains(ev.target as Node)
-      ) {
-        setCurrencyMenuOpen(false)
+    const syncSettings = (ev: Event) => {
+      const detail = (ev as CustomEvent<AppSettings | undefined>).detail
+      const next = detail ?? loadSettings()
+      settingsRef.current = next
+      setAppSettings(next)
+    }
+    const onEmergencyStop = () => {
+      if (statusRef.current === 'running' || statusRef.current === 'replaying' || liveJobIdRef.current) {
+        stopRef.current()
       }
     }
+    const onReplaySim = () => applyReplayRef.current()
     void syncFusionConfigFromEnv().then((source) => {
       if (source) apply()
     })
@@ -535,13 +482,17 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     window.addEventListener(LIVE_CREDS_SYNC_EVENT, syncCreds)
     window.addEventListener(LIVE_BALANCES_SYNC_EVENT, syncBalances)
     window.addEventListener(AUTOMATION_SYNC_EVENT, syncAuto)
-    document.addEventListener('mousedown', handleOutsideClick)
+    window.addEventListener(SETTINGS_SYNC_EVENT, syncSettings)
+    window.addEventListener(EMERGENCY_STOP_EVENT, onEmergencyStop)
+    window.addEventListener('dice-lab-replay-sim', onReplaySim)
     return () => {
       window.removeEventListener(FUSION_SYNC_EVENT, apply)
       window.removeEventListener(LIVE_CREDS_SYNC_EVENT, syncCreds)
       window.removeEventListener(LIVE_BALANCES_SYNC_EVENT, syncBalances)
       window.removeEventListener(AUTOMATION_SYNC_EVENT, syncAuto)
-      document.removeEventListener('mousedown', handleOutsideClick)
+      window.removeEventListener(SETTINGS_SYNC_EVENT, syncSettings)
+      window.removeEventListener(EMERGENCY_STOP_EVENT, onEmergencyStop)
+      window.removeEventListener('dice-lab-replay-sim', onReplaySim)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -632,19 +583,24 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
       clearTimer()
       clearLivePoll()
       // Re-read the SSOT file with a short timeout so a slow/offline backend never blocks Start/Restart.
-      const source = await Promise.race([
-        syncFusionConfigFromEnv(true),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
-      ])
-      const fresh = source?.config ?? loadFusionConfig()
+      const source = settingsRef.current.forceReread
+        ? await Promise.race([
+            syncFusionConfigFromEnv(true),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+          ])
+        : null
+      const sourceCfg = source?.config ?? loadFusionConfig()
+      const roundsOverride = Math.max(1, Math.min(20000, Number(liveRoundsRef.current) || sourceCfg.maxRounds || 1))
+      const fresh: FusionConfig = { ...sourceCfg, maxRounds: roundsOverride }
       configRef.current = fresh
       setConfig(fresh)
-      setLiveRounds(fresh.maxRounds || 10)
+      setLiveRounds(roundsOverride)
       replayRef.current = null
       simWinStreakRef.current = 0
       simMaxWinStreakRef.current = 0
       simRef.current = createFusionState(fresh)
       autoConfigRef.current = cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION)
+      setAutoOn(Boolean(autoConfigRef.current.enabled))
       autoStateRef.current = createAutomationState(fresh.startBalance)
       statusRef.current = 'running'
       setStatus('running')
@@ -694,6 +650,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     simRef.current.reason = 'manual stop'
     publish()
   }
+  stopRef.current = stop
 
   const toggleStopOnHit = () => {
     setStopOnHit((prev) => {
@@ -780,7 +737,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
         if (data.currency) setLiveCurrency(String(data.currency))
 
         if (data.running) {
-          livePollTimerRef.current = setTimeout(() => void step(), 250)
+          livePollTimerRef.current = setTimeout(() => void step(), settingsRef.current.livePollMs)
         } else {
           liveJobIdRef.current = null
           clearLivePoll()
@@ -866,8 +823,6 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
       simRef.current.originalCycleBalance = liveBalances[code]
       publish()
     }
-    setCurrencyMenuOpen(false)
-    setCurrencySearch('')
   }
 
   const runLive = async () => {
@@ -881,7 +836,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     }
     // Re-read config/fusion.env right before betting so LIVE is guaranteed to
     // use the same values the Fusion tab just saved (not a stale snapshot).
-    const source = await syncFusionConfigFromEnv(true)
+    const source = settingsRef.current.forceReread ? await syncFusionConfigFromEnv(true) : null
     if (source) {
       configRef.current = source.config
       setConfig(source.config)
@@ -910,9 +865,10 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
         : cfg.autoChance
         ? `${cfg.chanceMin.toFixed(2)}-${cfg.chanceMax.toFixed(2)}%`
         : `${cfg.chanceFixed.toFixed(2)}%`
+    const liveRoundsSafe = Math.max(1, Math.min(20000, Math.floor(Number(liveRounds) || 1)))
     if (
       !confirm(
-        `LIVE MODE: place up to ${liveRounds} REAL bets in ${currency}?\n\n` +
+        `LIVE MODE: place up to ${liveRoundsSafe} REAL bets in ${currency}?\n\n` +
           `Mode ${modeLabel} · Base ${baseLabel} · Chance ${chanceLabel}` +
           `${cfg.enableVault ? ' · Vault ON' : ''}` +
           `${stopOnHitRef.current ? ' · stop on first win' : ''}\n\nReal money will be wagered.`,
@@ -933,7 +889,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
         currency: cfg.currency ?? 'pol',
         baseUrl: cfg.baseUrl ?? 'https://stake.bz',
         mode: cfg.mainMode,
-        rounds: liveRounds,
+        rounds: liveRoundsSafe,
         houseEdge: cfg.houseEdge,
         enableVault: cfg.enableVault,
         autoCalBaseBet: cfg.autoCalBaseBet,
@@ -997,14 +953,111 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     const fresh = loadFusionConfig()
     configRef.current = fresh
     setConfig(fresh)
-    if (next === 'live') setLiveRounds(fresh.maxRounds || 10)
+    setLiveRounds(fresh.maxRounds || 10)
     simRef.current = createFusionState(fresh)
     autoStateRef.current = createAutomationState(fresh.startBalance)
     autoConfigRef.current = cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION)
+    setAutoOn(Boolean(autoConfigRef.current.enabled))
+    setReplayNotice(null)
     statusRef.current = 'stopped'
     setStatus('stopped')
     publish()
   }
+
+  const commitRounds = (raw: string) => {
+    const n = Math.min(20000, Math.max(1, Math.round(Number(raw) || 1)))
+    setLiveRounds(n)
+    saveLiveRounds(n)
+  }
+
+  const resetSession = () => {
+    clearTimer()
+    clearLivePoll()
+    if (liveJobIdRef.current) {
+      const jobId = liveJobIdRef.current
+      liveJobIdRef.current = null
+      void postJson(`/api/fusion/live/stop/${jobId}`, {}).catch(() => {})
+    }
+    setRunningLive(false)
+    replayRef.current = null
+    clearSimSession()
+    const fresh = loadFusionConfig()
+    configRef.current = fresh
+    setConfig(fresh)
+    simWinStreakRef.current = 0
+    simMaxWinStreakRef.current = 0
+    simRef.current = createFusionState(fresh)
+    autoStateRef.current = createAutomationState(fresh.startBalance)
+    autoConfigRef.current = cloneAutomationConfig(loadAutomationConfig() ?? DEFAULT_AUTOMATION)
+    setAutoOn(Boolean(autoConfigRef.current.enabled))
+    statusRef.current = 'stopped'
+    setStatus('stopped')
+    setLiveError(null)
+    setReplayNotice(null)
+    setChartHoverIdx(null)
+    setHoverPx(null)
+    publish()
+  }
+
+  // Load a recorded History round into Monitor SIM (Replay in SIM).
+  const applyReplayRequest = () => {
+    let req: { chance?: number; bet?: number; currency?: string; round?: number } | null = null
+    try {
+      const raw = localStorage.getItem('dice-lab-replay-request')
+      if (raw) req = JSON.parse(raw)
+    } catch {
+      req = null
+    }
+    if (!req) return
+    const chance = Number(req.chance)
+    const bet = Number(req.bet)
+    if (!(chance > 0) || !(bet > 0)) return
+    clearTimer()
+    clearLivePoll()
+    if (liveJobIdRef.current) {
+      const jobId = liveJobIdRef.current
+      liveJobIdRef.current = null
+      void postJson(`/api/fusion/live/stop/${jobId}`, {}).catch(() => {})
+    }
+    setRunningLive(false)
+    replayRef.current = null
+    modeRef.current = 'sim'
+    setMode('sim')
+    const fresh = loadFusionConfig()
+    const replayChance = Math.max(0.01, Math.min(99, chance))
+    const replayCurrency = String(req.currency || fresh.currency || 'pol').toLowerCase()
+    const replayCfg: FusionConfig = {
+      ...fresh,
+      currency: replayCurrency,
+      mainMode: 1,
+      wagerChance: replayChance,
+      wagerBetPct: 0,
+      enableWagerTarget: false,
+      autoCalBaseBet: false,
+      manualBaseBet: bet,
+      minBet: Math.min(fresh.minBet || bet, bet),
+      enableVault: false,
+      maxRounds: 1,
+    }
+    configRef.current = replayCfg
+    setConfig(replayCfg)
+    setLiveRounds(1)
+    setLiveCurrency(null)
+    simWinStreakRef.current = 0
+    simMaxWinStreakRef.current = 0
+    simRef.current = createFusionState(replayCfg)
+    autoStateRef.current = createAutomationState(replayCfg.startBalance)
+    statusRef.current = 'stopped'
+    setStatus('stopped')
+    setLiveError(null)
+    setChartHoverIdx(null)
+    setHoverPx(null)
+    setReplayNotice(
+      `โหลด Round #${req.round ?? '?'} เข้า SIM แล้ว — ${replayChance.toFixed(2)}% · ${fmtMoney(bet)} ${replayCurrency.toUpperCase()} (กด Start Bot เพื่อเล่น 1 รอบ)`,
+    )
+    publish()
+  }
+  applyReplayRef.current = applyReplayRequest
 
   // Keyboard shortcuts run from an old closure; keep the latest handler here.
   const runLiveRef = useRef(runLive)
@@ -1062,6 +1115,14 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
         setExpanded(false)
         setPanelOpen(false)
         setDetailRoll(null)
+        setDetailMetric(null)
+        setShowHelp(false)
+        return
+      }
+
+      if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
+        e.preventDefault()
+        setShowHelp((v) => !v)
         return
       }
 
@@ -1098,6 +1159,19 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startSim])
 
+  // Alert chime on each new roll (throttled; one shared AudioContext).
+  useEffect(() => {
+    const latest = state.rolls[0]
+    if (!latest) return
+    if (soundRef.current.id === latest.id) return
+    soundRef.current.id = latest.id
+    if (!appSettings.soundAlerts) return
+    const now = Date.now()
+    if (now - soundRef.current.at < 450) return
+    soundRef.current.at = now
+    playAlertSound(latest.win ? 'win' : 'loss')
+  }, [state.rolls, appSettings.soundAlerts])
+
   // ── derived ─────────────────────────────────────────────────────
   const cfg = config
   const pnl = fusionTotalPnl(state, cfg)
@@ -1110,27 +1184,204 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   const wagerProgress = cfg.wagerTarget > 0 ? Math.min(100, (state.wagered / cfg.wagerTarget) * 100) : 0
   const currency = ((mode === 'live' && liveCurrency) || cfg.currency || 'pol').toUpperCase()
 
+  // ── Session Graph (PnL / Balance / Roll + 20R/50R/100R/ALL + Y AUTO/ZERO) ──
   const equity = state.equity
-  const minEq = equity.length ? Math.min(...equity) : baseline
-  const maxEq = equity.length ? Math.max(...equity) : baseline
-  const span = maxEq - minEq || 1
-  const points = equity
-    .map((v, i) => {
-      const x = equity.length > 1 ? (i / (equity.length - 1)) * 100 : 0
-      const y = 100 - ((v - minEq) / span) * 100
-      return `${x.toFixed(2)},${y.toFixed(2)}`
+  const totalRounds = Math.max(0, equity.length - 1)
+  const rollByRound = new Map(state.rolls.map((r) => [r.round, r]))
+  type GraphPoint = {
+    round: number
+    value: number
+    balance: number
+    pnl: number
+    roll?: number
+    won?: boolean
+  }
+  const allPoints: GraphPoint[] =
+    graphMode === 'roll'
+      ? [...state.rolls].reverse().map((r) => ({
+          round: r.round,
+          value: r.roll,
+          balance: r.balance + (r.vault ?? 0),
+          pnl: r.balance + (r.vault ?? 0) - baseline,
+          roll: r.roll,
+          won: r.win,
+        }))
+      : equity.map((v, i) => {
+          const rr = rollByRound.get(i)
+          return {
+            round: i,
+            value: graphMode === 'pnl' ? v - baseline : v,
+            balance: v,
+            pnl: v - baseline,
+            roll: rr?.roll,
+            won: rr?.win,
+          }
+        })
+  const rangeLimit = graphRange === 'all' ? allPoints.length : Number(graphRange)
+  const gPoints = allPoints.slice(-rangeLimit)
+  const gCount = gPoints.length
+  const gVals = gPoints.map((p) => p.value)
+  const rawMin = gVals.length ? Math.min(...gVals) : 0
+  const rawMax = gVals.length ? Math.max(...gVals) : 1
+  let yMin: number
+  let yMax: number
+  if (graphMode === 'roll') {
+    yMin = 0
+    yMax = 100
+  } else {
+    yMin = rawMin
+    yMax = rawMax
+    if (graphY === 'zero') {
+      yMin = Math.min(0, yMin)
+      yMax = Math.max(0, yMax)
+    }
+    if (yMax === yMin) {
+      yMax += 0.01
+      yMin -= 0.01
+    } else {
+      const pad = (yMax - yMin) * 0.12
+      yMin -= pad
+      yMax += pad
+    }
+  }
+  const ySpan = yMax - yMin || 1
+  const GW = 800
+  const GH = 220
+  const padL = 68
+  const padR = 16
+  const padT = 16
+  const padB = 26
+  const plotW = GW - padL - padR
+  const plotH = GH - padT - padB
+  const gXAt = (i: number) => (gCount === 1 ? padL + plotW / 2 : padL + (i / (gCount - 1)) * plotW)
+  const gYAt = (v: number) => padT + plotH - ((v - yMin) / ySpan) * plotH
+  const gCoords = gPoints.map((p, i) => ({ x: gXAt(i), y: gYAt(p.value), p }))
+  const points = gCoords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ')
+  const lastPoint = gPoints.length ? gPoints[gPoints.length - 1] : null
+  const lastValue = lastPoint ? lastPoint.value : 0
+  const lineColor = graphMode === 'pnl' ? (lastValue >= 0 ? '#34D399' : '#F87171') : '#22D3EE'
+  const areaColor =
+    graphMode === 'pnl'
+      ? lastValue >= 0
+        ? 'rgba(52,211,153,0.12)'
+        : 'rgba(248,113,113,0.12)'
+      : 'rgba(34,211,238,0.12)'
+  const areaBaseY = graphMode === 'pnl' && yMin <= 0 && yMax >= 0 ? gYAt(0) : padT + plotH
+  const areaPoints = gCount
+    ? `${gCoords[0].x.toFixed(1)},${areaBaseY.toFixed(1)} ${points} ${gCoords[gCount - 1].x.toFixed(1)},${areaBaseY.toFixed(1)}`
+    : ''
+  const hasZeroLine = graphMode === 'pnl' && yMin < 0 && yMax > 0
+  const zeroLineY = hasZeroLine ? gYAt(0) : 0
+  const rollThresholdY = graphMode === 'roll' ? gYAt(Math.max(0, Math.min(100, state.chance))) : 0
+  const formatGraphValue = (v: number) => {
+    if (graphMode === 'roll') return v.toFixed(2)
+    if (graphMode === 'pnl') return `${v > 0 ? '+' : ''}${v.toFixed(4)} ${currency}`
+    return `${v.toFixed(4)} ${currency}`
+  }
+  const latestText = lastPoint ? `Latest: #${lastPoint.round} · ${formatGraphValue(lastPoint.value)}` : 'Latest: —'
+  const graphRangeLabel = `${
+    graphRange === 'all' ? 'Showing all ' : `Showing last ${graphRange} `
+  }rounds (${totalRounds} recorded)`
+  const graphSummaryTone =
+    graphMode === 'pnl'
+      ? lastPoint && lastPoint.pnl >= 0
+        ? 'text-dark-success'
+        : 'text-dark-danger'
+      : 'text-neon-gold'
+  const hoverPoint = chartHoverIdx !== null && gCoords[chartHoverIdx] ? gCoords[chartHoverIdx] : null
+  let hoverReadout = latestText
+  if (hoverPoint) {
+    const hp = hoverPoint.p
+    const won = graphMode === 'roll' ? hp.won : rollByRound.get(hp.round)?.win
+    hoverReadout = `#${hp.round} · ${formatGraphValue(hp.value)}${
+      won === undefined ? '' : won ? ' (WON)' : ' (LOSS)'
+    }`
+  }
+  const updateGraphHover = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const wrap = chartRef.current
+    if (!wrap || gCoords.length === 0) return
+    const svgRect = e.currentTarget.getBoundingClientRect()
+    const wrapRect = wrap.getBoundingClientRect()
+    if (!svgRect.width) return
+    const svgX = ((e.clientX - svgRect.left) / svgRect.width) * GW
+    let nearest = 0
+    let minDist = Infinity
+    for (let i = 0; i < gCoords.length; i += 1) {
+      const d = Math.abs(svgX - gCoords[i].x)
+      if (d < minDist) {
+        minDist = d
+        nearest = i
+      }
+    }
+    const c = gCoords[nearest]
+    setChartHoverIdx(nearest)
+    const pxX = svgRect.left - wrapRect.left + (c.x / GW) * svgRect.width
+    const pxY = svgRect.top - wrapRect.top + (c.y / GH) * svgRect.height
+    setHoverPx({
+      x: pxX,
+      y: pxY,
+      flipX: pxX + 190 > wrapRect.width - 8,
+      flipY: pxY - 76 < 8,
     })
-    .join(' ')
-  const startY = 100 - ((baseline - minEq) / span) * 100
-  const nowY = Math.max(0, Math.min(100, 100 - ((equityTotal - minEq) / span) * 100))
-  const lineColor = pnl >= 0 ? '#34d399' : '#f87171'
-  const areaColor = pnl >= 0 ? 'rgba(52,211,153,0.12)' : 'rgba(248,113,113,0.12)'
-
-  const statusColor =
-    status === 'running' ? 'bg-green-400 animate-pulse' :
-    status === 'replaying' ? 'bg-red-500 animate-pulse' :
-    status === 'paused' ? 'bg-amber-400' :
-    status === 'finished' ? 'bg-gray-400' : 'bg-gray-600'
+  }
+  const clearGraphHover = () => {
+    setChartHoverIdx(null)
+    setHoverPx(null)
+  }
+  const currentWinStreak = (() => {
+    let n = 0
+    for (const r of state.rolls) {
+      if (r.win) n += 1
+      else break
+    }
+    return n
+  })()
+  const currencyOptions = Array.from(
+    new Set(
+      ['trx', 'usdt', 'doge', 'btc', 'eth', 'sol', 'pol', ...parseCurrencyPresets(cfg.currencyPresets), ...Object.keys(liveBalances), currency.toLowerCase()].map((c) =>
+        c.toLowerCase(),
+      ),
+    ),
+  )
+  const feedRows = state.rolls.slice(0, appSettings.maxFeedRows)
+  const sessionTiles: Array<{ key: string; label: string; value: string; tone: string }> = [
+    {
+      key: 'equity',
+      label: 'Balance',
+      value: `${fmtMoney(state.balance)} ${currency}`,
+      tone: 'text-neon-gold',
+    },
+    {
+      key: 'pnl',
+      label: 'Profit',
+      value: `${pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(pnl))} ${currency}`,
+      tone: pnl >= 0 ? 'text-dark-success' : 'text-dark-danger',
+    },
+    {
+      key: 'chance',
+      label: 'Chance / Payout',
+      value: `${state.chance.toFixed(2)}% · ${(1 / Math.max(0.0001, state.chance / 100)).toFixed(2)}x`,
+      tone: 'text-dark-on-surface',
+    },
+    {
+      key: 'wl',
+      label: 'Loss / Win Streak',
+      value: `${state.consecutiveLosses}L / ${currentWinStreak}W`,
+      tone: 'text-dark-on-surface',
+    },
+    {
+      key: 'vault',
+      label: 'Vault',
+      value: `${fmtMoney(state.vault)} ${currency}`,
+      tone: 'text-dark-primary',
+    },
+    {
+      key: 'wagered',
+      label: 'Total Wagered',
+      value: `${fmtMoney(state.wagered)} ${currency}`,
+      tone: 'text-dark-on-surface',
+    },
+  ]
 
   const statusLabel =
     status === 'running' ? 'LIVE SIM' :
@@ -1138,34 +1389,31 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     status === 'paused' ? 'PAUSED' :
     status === 'finished' ? 'DONE' : 'IDLE'
 
-  const balanceTone = pnl > 0 ? 'text-green-400' : pnl < 0 ? 'text-red-400' : 'text-white'
-
   const allMetrics: Record<MetricId, { v: string; t: string }> = {
-    pnl: { v: `${pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(pnl))}`, t: pnl >= 0 ? 'text-green-400' : 'text-red-400' },
-    equity: { v: fmtMoney(equityTotal), t: 'text-gray-200' },
-    vault: { v: fmtMoney(state.vault), t: state.vault > 0 ? 'text-green-400' : 'text-gray-500' },
-    bet: { v: fmtMoney(state.nextBet), t: 'text-cyan-300' },
-    winRate: { v: `${winRate.toFixed(1)}%`, t: winRate >= 50 ? 'text-green-400' : 'text-amber-300' },
-    wl: { v: `${state.wins}/${state.losses}`, t: 'text-gray-200' },
-    chance: { v: `${state.chance.toFixed(2)}%`, t: 'text-gray-200' },
-    lossMul: { v: `${state.lossMul.toFixed(4)}×`, t: 'text-amber-300' },
+    pnl: { v: `${pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(pnl))}`, t: pnl >= 0 ? 'text-dark-success' : 'text-dark-danger' },
+    equity: { v: fmtMoney(equityTotal), t: 'text-dark-on-surface' },
+    vault: { v: fmtMoney(state.vault), t: state.vault > 0 ? 'text-dark-success' : 'text-dark-on-surface-variant' },
+    bet: { v: fmtMoney(state.nextBet), t: 'text-neon-gold' },
+    winRate: { v: `${winRate.toFixed(1)}%`, t: winRate >= 50 ? 'text-dark-success' : 'text-dark-tertiary' },
+    wl: { v: `${state.wins}/${state.losses}`, t: 'text-dark-on-surface' },
+    chance: { v: `${state.chance.toFixed(2)}%`, t: 'text-dark-on-surface' },
+    lossMul: { v: `${state.lossMul.toFixed(4)}×`, t: 'text-dark-tertiary' },
     conLoss: {
       v: `${state.consecutiveLosses}/${state.allowedLosses}`,
-      t: state.consecutiveLosses > 0 ? 'text-red-400' : 'text-gray-500',
+      t: state.consecutiveLosses > 0 ? 'text-dark-danger' : 'text-dark-on-surface-variant',
     },
-    wagered: { v: fmtMoney(state.wagered), t: 'text-gray-200' },
-    round: { v: `${state.round}/${cfg.maxRounds}`, t: 'text-gray-200' },
-    drawdown: { v: `${state.maxDrawdown.toFixed(1)}%`, t: 'text-red-400' },
-    peak: { v: fmtMoney(state.peak), t: 'text-gray-200' },
-    streak: { v: `${state.maxLossStreak}`, t: 'text-amber-300' },
-    start: { v: fmtMoney(baseline), t: 'text-gray-200' },
-    wins: { v: `${state.wins}`, t: 'text-green-400' },
-    losses: { v: `${state.losses}`, t: 'text-red-400' },
+    wagered: { v: fmtMoney(state.wagered), t: 'text-dark-on-surface' },
+    round: { v: `${state.round}/${cfg.maxRounds}`, t: 'text-dark-on-surface' },
+    drawdown: { v: `${state.maxDrawdown.toFixed(1)}%`, t: 'text-dark-danger' },
+    peak: { v: fmtMoney(state.peak), t: 'text-dark-on-surface' },
+    streak: { v: `${state.maxLossStreak}`, t: 'text-dark-tertiary' },
+    start: { v: fmtMoney(baseline), t: 'text-dark-on-surface' },
+    wins: { v: `${state.wins}`, t: 'text-dark-success' },
+    losses: { v: `${state.losses}`, t: 'text-dark-danger' },
   }
 
   const visibleMetrics = METRIC_DEFS.filter((m) => visibility[m.id]).slice(0, MAX_METRICS)
   const activeCount = visibleMetrics.length
-  const last = state.lastRoll
 
   // ── per-card full detail (tap/hover a KPI card) ──────────────────
   const currencyTag = ` ${currency}`
@@ -1178,8 +1426,8 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   const metricDetails: Record<MetricId, { rows: MetricDetailRow[]; note?: string }> = {
     pnl: {
       rows: [
-        { label: 'P/L', value: `${pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(pnl))}${currencyTag}`, tone: pnl >= 0 ? 'text-green-400' : 'text-red-400' },
-        { label: 'P/L %', value: `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%`, tone: pnlPct >= 0 ? 'text-green-400' : 'text-red-400' },
+        { label: 'P/L', value: `${pnl >= 0 ? '+' : '-'}${fmtMoney(Math.abs(pnl))}${currencyTag}`, tone: pnl >= 0 ? 'text-dark-success' : 'text-dark-danger' },
+        { label: 'P/L %', value: `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%`, tone: pnlPct >= 0 ? 'text-dark-success' : 'text-dark-danger' },
         { label: 'Baseline', value: `${fmtMoney(baseline)}${currencyTag}` },
         { label: 'Balance', value: `${fmtMoney(state.balance)}${currencyTag}` },
         { label: 'Vault', value: `${fmtMoney(state.vault)}${currencyTag}` },
@@ -1197,7 +1445,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     },
     vault: {
       rows: [
-        { label: 'Vault', value: `${fmtMoney(state.vault)}${currencyTag}`, tone: state.vault > 0 ? 'text-green-400' : 'text-gray-400' },
+        { label: 'Vault', value: `${fmtMoney(state.vault)}${currencyTag}`, tone: state.vault > 0 ? 'text-dark-success' : 'text-dark-on-surface-variant' },
         { label: 'Working balance', value: `${fmtMoney(state.balance)}${currencyTag}` },
         { label: 'Capital base', value: `${fmtMoney(state.originalCycleBalance)}${currencyTag}` },
         { label: 'Vault mode', value: cfg.enableVault ? 'ON' : 'OFF' },
@@ -1207,10 +1455,10 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     },
     bet: {
       rows: [
-        { label: 'Next bet', value: `${fmtMoney(state.nextBet)}${currencyTag}`, tone: 'text-cyan-300' },
+        { label: 'Next bet', value: `${fmtMoney(state.nextBet)}${currencyTag}`, tone: 'text-neon-gold' },
         { label: 'Base bet', value: `${fmtMoney(state.baseBet)}${currencyTag}` },
         { label: 'Min bet', value: `${fmtMoney(cfg.minBet)}${currencyTag}` },
-        { label: 'Loss ×', value: `${state.lossMul.toFixed(4)}×`, tone: 'text-amber-300' },
+        { label: 'Loss ×', value: `${state.lossMul.toFixed(4)}×`, tone: 'text-dark-tertiary' },
         { label: 'Chance', value: `${state.chance.toFixed(2)}%` },
         { label: 'Payout', value: `${payoutNow.toFixed(2)}×` },
         { label: 'Mode', value: state.mode },
@@ -1218,17 +1466,17 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     },
     winRate: {
       rows: [
-        { label: 'Win rate', value: `${winRate.toFixed(2)}%`, tone: winRate >= 50 ? 'text-green-400' : 'text-amber-300' },
-        { label: 'Wins', value: `${state.wins}`, tone: 'text-green-400' },
-        { label: 'Losses', value: `${state.losses}`, tone: 'text-red-400' },
+        { label: 'Win rate', value: `${winRate.toFixed(2)}%`, tone: winRate >= 50 ? 'text-dark-success' : 'text-dark-tertiary' },
+        { label: 'Wins', value: `${state.wins}`, tone: 'text-dark-success' },
+        { label: 'Losses', value: `${state.losses}`, tone: 'text-dark-danger' },
         { label: 'Rounds', value: `${total}` },
         { label: 'Max loss streak', value: `${state.maxLossStreak}` },
       ],
     },
     wl: {
       rows: [
-        { label: 'Wins', value: `${state.wins}`, tone: 'text-green-400' },
-        { label: 'Losses', value: `${state.losses}`, tone: 'text-red-400' },
+        { label: 'Wins', value: `${state.wins}`, tone: 'text-dark-success' },
+        { label: 'Losses', value: `${state.losses}`, tone: 'text-dark-danger' },
         { label: 'Total rounds', value: `${total}` },
         { label: 'Win rate', value: `${winRate.toFixed(2)}%` },
         { label: 'Max loss streak', value: `${state.maxLossStreak}` },
@@ -1245,7 +1493,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     },
     lossMul: {
       rows: [
-        { label: 'Loss ×', value: `${state.lossMul.toFixed(4)}×`, tone: 'text-amber-300' },
+        { label: 'Loss ×', value: `${state.lossMul.toFixed(4)}×`, tone: 'text-dark-tertiary' },
         { label: 'Source', value: cfg.autoCalLossMul ? 'Auto (chance + edge)' : 'Manual' },
         { label: 'Chance', value: `${state.chance.toFixed(2)}%` },
         { label: 'House edge', value: `${cfg.houseEdge.toFixed(2)}%` },
@@ -1258,11 +1506,11 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
         {
           label: 'Consecutive losses',
           value: `${state.consecutiveLosses}`,
-          tone: state.consecutiveLosses > 0 ? 'text-red-400' : 'text-gray-400',
+          tone: state.consecutiveLosses > 0 ? 'text-dark-danger' : 'text-dark-on-surface-variant',
         },
-        { label: 'Allowed (money)', value: `${state.allowedLosses}`, tone: 'text-cyan-300' },
+        { label: 'Allowed (money)', value: `${state.allowedLosses}`, tone: 'text-neon-gold' },
         { label: 'Theoretical (prob.)', value: `${theoreticalLosses}` },
-        { label: 'Bet used', value: `${fmtMoney(effectiveBet)}${currencyTag}`, tone: 'text-cyan-300' },
+        { label: 'Bet used', value: `${fmtMoney(effectiveBet)}${currencyTag}`, tone: 'text-neon-gold' },
         { label: 'Min bet', value: `${fmtMoney(cfg.minBet)}${currencyTag}` },
         { label: 'Loss ×', value: `${state.lossMul.toFixed(4)}×` },
         { label: 'Capital base', value: `${fmtMoney(capitalBase)}${currencyTag}` },
@@ -1286,7 +1534,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     },
     round: {
       rows: [
-        { label: 'Round', value: `${state.round}`, tone: 'text-cyan-300' },
+        { label: 'Round', value: `${state.round}`, tone: 'text-neon-gold' },
         { label: 'Max rounds', value: `${cfg.maxRounds}` },
         { label: 'Progress', value: `${progress.toFixed(1)}%` },
         { label: 'Status', value: statusLabel },
@@ -1295,7 +1543,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     },
     drawdown: {
       rows: [
-        { label: 'Max drawdown', value: `${state.maxDrawdown.toFixed(2)}%`, tone: 'text-red-400' },
+        { label: 'Max drawdown', value: `${state.maxDrawdown.toFixed(2)}%`, tone: 'text-dark-danger' },
         { label: 'Peak', value: `${fmtMoney(state.peak)}${currencyTag}` },
         { label: 'Equity now', value: `${fmtMoney(equityTotal)}${currencyTag}` },
         {
@@ -1315,7 +1563,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     },
     streak: {
       rows: [
-        { label: 'Max loss streak', value: `${state.maxLossStreak}`, tone: 'text-amber-300' },
+        { label: 'Max loss streak', value: `${state.maxLossStreak}`, tone: 'text-dark-tertiary' },
         { label: 'Current streak', value: `${state.lossStreak}` },
         { label: 'Consecutive (cycle)', value: `${state.consecutiveLosses}` },
         { label: 'Allowed losses', value: `${state.allowedLosses}` },
@@ -1333,7 +1581,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     },
     wins: {
       rows: [
-        { label: 'Wins', value: `${state.wins}`, tone: 'text-green-400' },
+        { label: 'Wins', value: `${state.wins}`, tone: 'text-dark-success' },
         { label: 'Rounds', value: `${total}` },
         { label: 'Win rate', value: `${winRate.toFixed(2)}%` },
         { label: 'Max loss streak', value: `${state.maxLossStreak}` },
@@ -1341,7 +1589,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
     },
     losses: {
       rows: [
-        { label: 'Losses', value: `${state.losses}`, tone: 'text-red-400' },
+        { label: 'Losses', value: `${state.losses}`, tone: 'text-dark-danger' },
         { label: 'Rounds', value: `${total}` },
         { label: 'Win rate', value: `${winRate.toFixed(2)}%` },
         { label: 'Current streak', value: `${state.lossStreak}` },
@@ -1351,597 +1599,636 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   }
 
   return (
-    <div className="relative h-full min-h-0 flex flex-col gap-2">
-      <style>{`
-        .custom-scrollbar::-webkit-scrollbar { width: 4px; height: 4px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #374151; border-radius: 2px; }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #4b5563; }
-      `}</style>
-
-      {/* ================= COMPACT CONTROL TOOLBAR ================= */}
-      <div className="bg-surface/95 border border-border rounded-xl px-2.5 py-2 shrink-0 space-y-1.5">
-        {/* Row 1: Mode Switch, Status, Round & Metrics Drawer Trigger */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <div className="flex items-center bg-background border border-border rounded-lg p-0.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => switchMode('sim')}
-                className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-colors ${
-                  mode === 'sim'
-                    ? 'bg-accent text-white'
-                    : 'text-muted hover:text-text'
-                }`}
-              >
-                SIM
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode('live')}
-                className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-colors ${
-                  mode === 'live'
-                    ? 'bg-red-500 text-white'
-                    : 'text-muted hover:text-text'
-                }`}
-              >
-                LIVE
-              </button>
-            </div>
-
-            <span className="inline-flex items-center gap-1 text-[10px] font-mono bg-background border border-border rounded-md px-2 py-0.5 text-text">
-              <span className={`w-1.5 h-1.5 rounded-full ${statusColor}`} />
-              {statusLabel}
+    <div className="w-full max-w-7xl mx-auto px-gutter-md md:px-gutter-lg py-gutter-lg flex flex-col gap-gutter-lg">
+      {/* Error / Alert Banner */}
+      {(liveError || (mode === 'live' && !apiReady)) && (
+        <div
+          id="alert-banner"
+          role="alert"
+          className="rounded-lg bg-dark-danger-container text-dark-on-danger-container border border-dark-danger px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md"
+        >
+          <div className="flex items-center gap-gutter-sm">
+            <span className="material-symbols-outlined" aria-hidden="true">
+              error
             </span>
-
-            <span
-              className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md border ${
-                state.mode === 'WAGER'
-                  ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
-                  : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-              }`}
-            >
-              {state.mode}
-            </span>
-
-            <span className="hidden md:inline text-[10px] font-mono text-muted">
-              Mode {cfg.mainMode} · {cfg.enableVault ? 'vault' : 'compound'}
+            <span className="font-body text-body-md">
+              {liveError ||
+                'ไม่พบ backend (/api/health) — LIVE ต้องต่อ FastAPI จึงปิดปุ่มไว้ (SIM ใช้ได้ปกติ)'}
             </span>
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[11px] font-mono text-muted bg-background border border-border px-2 py-0.5 rounded-md">
-              <span className={state.round >= cfg.maxRounds * 0.9 ? 'text-amber-400' : 'text-text'}>
-                {state.round}
-              </span>
-              /{cfg.maxRounds}
+          <button
+            type="button"
+            aria-label="Dismiss alert"
+            onClick={() => {
+              if (liveError) setLiveError(null)
+              else setLiveError(null)
+            }}
+            className="text-dark-on-danger-container hover:opacity-80"
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              close
             </span>
-
-            <button
-              type="button"
-              onClick={() => setPanelOpen(!panelOpen)}
-              aria-label="Configure visible metrics"
-              className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors flex items-center gap-1 ${
-                panelOpen
-                  ? 'border-accent bg-accent/15 text-accent'
-                  : 'border-border bg-background text-muted hover:text-text'
-              }`}
-            >
-              <span>⚙</span>
-              <span className="hidden sm:inline">Metrics</span>
-              <span className="font-mono text-[10px] text-emerald-400">{activeCount}</span>
-            </button>
-          </div>
+          </button>
         </div>
+      )}
 
-        {/* Row 2: Compact Action Controls + Speed */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => {
-                if (mode === 'live') {
-                  void runLive()
-                } else {
-                  void startSim()
-                }
-              }}
-              disabled={runningLive || status === 'replaying' || (mode === 'live' && !apiReady)}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap ${
-                mode === 'live'
-                  ? 'bg-red-500 text-white hover:bg-red-400'
-                  : 'bg-emerald-500 text-gray-950 hover:bg-emerald-400'
-              }`}
-            >
-              {mode === 'live'
-                ? runningLive
-                  ? '⏳ Placing…'
-                  : '🚀 Run Live'
-                : status === 'stopped'
-                  ? '▶ Start'
-                  : '↻ Restart'}
-            </button>
-
-            <button
-              type="button"
-              onClick={status === 'running' ? pause : resume}
-              disabled={mode !== 'sim' || status === 'stopped' || status === 'finished'}
-              className="px-2.5 py-1 rounded-lg text-xs font-medium border border-border bg-background text-text hover:border-accent/50 disabled:opacity-35 transition-colors whitespace-nowrap"
-              title={status === 'running' ? 'Pause' : 'Resume'}
-            >
-              {status === 'running' ? '⏸ Pause' : '▶ Resume'}
-            </button>
-
-            <button
-              type="button"
-              onClick={stop}
-              disabled={status === 'stopped' || status === 'finished'}
-              className="px-2.5 py-1 rounded-lg text-xs font-medium border border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-35 transition-colors whitespace-nowrap"
-              title="Stop"
-            >
-              ⏹ Stop
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleStopOnHit}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
-                stopOnHit
-                  ? 'border-amber-400 bg-amber-400/20 text-amber-300'
-                  : 'border-border bg-background text-muted hover:text-text'
-              }`}
-              title="หยุดทันทีเมื่อชนะครั้งแรก"
-            >
-              🎯 {stopOnHit ? 'Stop ON' : 'Stop Win'}
-            </button>
+      {/* Replay notice */}
+      {replayNotice && (
+        <div className="rounded-lg bg-dark-surface-container-low text-dark-on-primary-container border border-dark-primary px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md">
+          <div className="flex items-center gap-gutter-sm">
+            <span className="material-symbols-outlined text-neon-gold" aria-hidden="true">
+              replay
+            </span>
+            <span className="font-body text-body-md">{replayNotice}</span>
           </div>
+          <button
+            type="button"
+            aria-label="Dismiss replay notice"
+            onClick={() => setReplayNotice(null)}
+            className="text-dark-on-surface-variant hover:text-neon-gold"
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              close
+            </span>
+          </button>
+        </div>
+      )}
 
-          {mode === 'sim' ? (
-            <div className="flex items-center gap-0.5 bg-background border border-border rounded-lg p-0.5 shrink-0">
-              <span className="text-[10px] text-muted px-1.5 hidden sm:inline">Speed</span>
-              {[1, 2, 5, 10].map((s) => (
+      {/* Session Control Bar */}
+      <section
+        aria-label="Session Controls"
+        className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md md:p-gutter-lg flex flex-col gap-gutter-md"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-gutter-md items-end">
+          {/* Execution Mode */}
+          <div className="md:col-span-3 flex flex-col gap-gutter-xs">
+            <span className="font-body text-label-sm uppercase text-dark-on-surface-variant">Execution Mode</span>
+            <div className="grid grid-cols-2 gap-gutter-xs p-gutter-xs rounded-lg bg-dark-surface-container-lowest border border-dark-outline-variant">
+              {(['sim', 'live'] as const).map((m) => (
                 <button
-                  key={s}
+                  key={m}
+                  id={m === 'sim' ? 'mode-sim-btn' : 'mode-live-btn'}
                   type="button"
-                  onClick={() => setSpeed(s)}
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-bold transition-colors ${
-                    speed === s
-                      ? 'bg-accent text-white'
-                      : 'text-muted hover:text-text'
+                  aria-pressed={mode === m}
+                  onClick={() => switchMode(m)}
+                  disabled={runningLive || status === 'replaying'}
+                  className={`px-gutter-sm py-gutter-sm rounded font-body text-label-lg transition-colors duration-state-change disabled:opacity-50 disabled:pointer-events-none ${
+                    mode === m
+                      ? 'bg-neon-gold text-on-neon-gold'
+                      : 'bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface'
                   }`}
                 >
-                  {s}x
+                  {m === 'sim' ? 'SIM' : 'LIVE'}
                 </button>
               ))}
             </div>
-          ) : (
-            <div className="flex items-center gap-1.5 shrink-0 relative" ref={currencyDropdownRef}>
-              <button
-                type="button"
-                onClick={() => setCurrencyMenuOpen((o) => !o)}
-                className="flex items-center gap-2 bg-background border border-border hover:border-accent/60 rounded-full pl-2 pr-2.5 py-1 transition-colors"
-                title="Select active currency"
-              >
-                <span className="w-5 h-5 rounded-full bg-accent/20 border border-accent/40 text-accent text-[9px] font-bold flex items-center justify-center uppercase">
-                  {currency.slice(0, 3)}
-                </span>
-                <span className={`font-mono text-xs font-bold ${balanceTone}`}>
-                  {fmtMoney(state.balance)}
-                </span>
-                <span className="text-[10px] font-mono text-muted uppercase">{currency}</span>
-                <span className="text-[9px] text-muted">▾</span>
-              </button>
+          </div>
 
+          {/* Currency */}
+          <div className="md:col-span-2 flex flex-col gap-gutter-xs">
+            <label htmlFor="currency-select" className="font-body text-label-sm uppercase text-dark-on-surface-variant">
+              Currency
+            </label>
+            <select
+              id="currency-select"
+              value={currency.toLowerCase()}
+              onChange={(e) => selectLiveCurrency(e.target.value)}
+              className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-md px-gutter-sm py-gutter-sm focus:border-neon-gold focus:ring-1 focus:ring-neon-gold focus:outline-none"
+            >
+              {currencyOptions.map((code) => (
+                <option key={code} value={code}>
+                  {code.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Rounds */}
+          <div className="md:col-span-2 flex flex-col gap-gutter-xs">
+            <label htmlFor="rounds-input" className="font-body text-label-sm uppercase text-dark-on-surface-variant">
+              Rounds (1–20k)
+            </label>
+            <input
+              id="rounds-input"
+              type="number"
+              min={1}
+              max={20000}
+              value={liveRounds}
+              onChange={(e) => commitRounds(e.target.value)}
+              className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-md tabular-nums px-gutter-sm py-gutter-sm focus:border-neon-gold focus:ring-1 focus:ring-neon-gold focus:outline-none"
+            />
+          </div>
+
+          {/* LIVE API Key */}
+          <div className="md:col-span-5 flex flex-col gap-gutter-xs">
+            <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <label htmlFor="api-key-input" className="font-body text-label-sm uppercase text-dark-on-surface-variant">
+                LIVE API Key (Session Only)
+              </label>
+              <span className="font-body text-label-sm text-dark-on-surface-variant">Never saved on server</span>
+            </div>
+            <div className="flex items-center gap-gutter-xs">
+              <div className="relative flex-1">
+                <input
+                  id="api-key-input"
+                  type={showApiKey ? 'text' : 'password'}
+                  value={apiKey}
+                  onChange={(e) => {
+                    setApiKey(e.target.value)
+                    saveLiveApiKey(e.target.value)
+                  }}
+                  placeholder="Paste Stake API key for LIVE..."
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm px-gutter-sm py-gutter-sm pr-10 focus:border-neon-gold focus:ring-1 focus:ring-neon-gold focus:outline-none placeholder:text-dark-on-surface-variant"
+                />
+                <button
+                  id="toggle-key-vis"
+                  type="button"
+                  aria-label="Toggle API key visibility"
+                  onClick={() => setShowApiKey((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-dark-on-surface-variant hover:text-neon-gold"
+                >
+                  <span id="key-vis-icon" className="material-symbols-outlined" aria-hidden="true">
+                    {showApiKey ? 'visibility_off' : 'visibility'}
+                  </span>
+                </button>
+              </div>
+              <button
+                id="check-status-btn"
+                type="button"
+                onClick={() => void refreshLiveBalance(currency.toLowerCase())}
+                disabled={refreshingBalance || runningLive}
+                className="inline-flex items-center justify-center px-gutter-md py-gutter-sm rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-body text-label-lg hover:border-neon-gold hover:text-neon-gold transition-colors duration-state-change disabled:opacity-40 disabled:pointer-events-none"
+              >
+                {refreshingBalance ? 'Checking…' : 'Check'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Action Row */}
+        <div className="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-sm border-t border-dark-outline-variant">
+          <div className="flex flex-wrap items-center gap-gutter-md">
+            <label className="inline-flex items-center gap-gutter-sm cursor-pointer">
+              <input
+                id="stop-on-hit-toggle"
+                type="checkbox"
+                checked={stopOnHit}
+                onChange={toggleStopOnHit}
+                className="rounded bg-dark-surface-container-lowest border-dark-outline text-neon-gold focus:ring-neon-gold"
+              />
+              <span className="font-body text-label-lg text-dark-on-surface">Stop on Hit</span>
+            </label>
+            <span id="min-bet-hint" className="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">
+              Min Bet: {fmtMoney(cfg.minBet)} {currency}
+            </span>
+            <span
+              id="auto-action-note"
+              className="font-body text-label-sm text-dark-primary"
+              title="Automation status (configure on the Automation tab)"
+            >
+              Automation: {autoOn ? 'Active' : 'Idle'}
+            </span>
+            {mode === 'sim' && (
+              <>
+                <div
+                  role="group"
+                  aria-label="Simulation speed"
+                  className="inline-flex items-center p-gutter-xs rounded-lg bg-dark-surface-container-lowest border border-dark-outline-variant gap-gutter-xs"
+                >
+                  <span className="font-body text-label-sm text-dark-on-surface-variant px-1">Speed</span>
+                  {[1, 2, 5, 10].map((sVal) => (
+                    <button
+                      key={sVal}
+                      type="button"
+                      onClick={() => setSpeed(sVal)}
+                      aria-pressed={speed === sVal}
+                      className={`px-gutter-sm py-gutter-xs rounded font-mono text-mono-sm transition-colors duration-state-change ${
+                        speed === sVal
+                          ? 'bg-neon-gold text-on-neon-gold'
+                          : 'bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface'
+                      }`}
+                    >
+                      {sVal}x
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={status === 'running' ? pause : resume}
+                  disabled={status !== 'running' && status !== 'paused'}
+                  className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-lg bg-dark-surface-container-low border border-dark-outline-variant font-body text-label-sm text-dark-on-surface-variant hover:border-neon-gold hover:text-neon-gold disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    {status === 'running' ? 'pause' : 'play_arrow'}
+                  </span>
+                  <span>{status === 'running' ? 'Pause' : 'Resume'}</span>
+                </button>
+              </>
+            )}
+            {mode === 'live' && (
               <button
                 type="button"
                 onClick={() => void refreshLiveBalance()}
                 disabled={refreshingBalance || runningLive}
                 title="Refresh real balance from API"
-                className="px-2.5 py-1 rounded-full text-xs font-medium bg-background border border-border text-muted hover:text-text hover:border-accent/50 disabled:opacity-40 transition-colors flex items-center gap-1"
+                className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-lg bg-dark-surface-container-low border border-dark-outline-variant font-body text-label-sm text-dark-on-surface-variant hover:border-neon-gold hover:text-neon-gold disabled:opacity-40 disabled:pointer-events-none transition-colors"
               >
-                <span className={refreshingBalance ? 'inline-block animate-spin' : ''}>↻</span>
-                <span className="hidden sm:inline text-[11px]">
-                  {refreshingBalance ? 'Syncing…' : 'Refresh'}
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  refresh
+                </span>
+                <span>{refreshingBalance ? 'Syncing…' : 'Refresh'}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-gutter-sm">
+            <button
+              id="stop-btn"
+              type="button"
+              onClick={stop}
+              disabled={status === 'stopped' || status === 'finished'}
+              className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-lg bg-dark-danger-container text-dark-on-danger-container border border-dark-danger font-body text-label-lg disabled:opacity-40 disabled:pointer-events-none transition-colors"
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                stop_circle
+              </span>
+              <span id="stop-btn-label">Stop</span>
+            </button>
+            <button
+              id="start-btn"
+              type="button"
+              onClick={() => {
+                if (mode === 'live') void runLive()
+                else void startSim()
+              }}
+              disabled={runningLive || status === 'replaying' || (mode === 'live' && (!apiReady || !apiKey.trim()))}
+              className="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-sm rounded-lg bg-neon-gold text-on-neon-gold font-body text-label-lg uppercase tracking-wider shadow-lg hover:bg-dark-secondary-container active:scale-95 transition-transform duration-state-change disabled:opacity-40 disabled:pointer-events-none"
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                {mode === 'live' && runningLive ? 'hourglass_top' : status === 'running' ? 'sync' : 'play_arrow'}
+              </span>
+              <span id="start-btn-label">
+                {mode === 'live'
+                  ? runningLive
+                    ? 'Placing…'
+                    : 'Run LIVE'
+                  : status === 'running'
+                    ? 'Restart Bot'
+                    : 'Start Bot'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Side-by-Side: Current Session & Session Graph */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+        {/* Current Session */}
+        <section
+          aria-label="Current Session"
+          className="lg:col-span-5 rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-md"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+            <div className="flex items-center gap-gutter-sm">
+              <h2 className="font-body text-title-lg text-dark-on-surface">Current Session</h2>
+              <span
+                id="session-state-pill"
+                className="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-low border border-dark-outline-variant font-mono text-mono-sm text-dark-tertiary uppercase"
+              >
+                {state.mode}
+              </span>
+            </div>
+            <div className="flex items-center gap-gutter-xs">
+              <button
+                type="button"
+                onClick={() => setPanelOpen(true)}
+                aria-label="Configure visible metrics"
+                title="Display metrics"
+                className="inline-flex items-center justify-center w-8 h-8 rounded bg-dark-surface-container-high text-dark-on-surface-variant border border-dark-outline-variant hover:border-neon-gold hover:text-neon-gold transition-colors duration-state-change"
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  tune
                 </span>
               </button>
-
-              {currencyMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-64 bg-surface border border-border rounded-xl shadow-2xl p-2 z-50">
-                  <input
-                    type="text"
-                    value={currencySearch}
-                    onChange={(e) => setCurrencySearch(e.target.value)}
-                    placeholder="Search Currencies"
-                    className="w-full bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-text placeholder:text-muted focus:border-accent focus:outline-none mb-1.5"
-                    autoFocus
-                  />
-                  <div className="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-border/40">
-                    {parseCurrencyPresets(cfg.currencyPresets)
-                      .filter((c) => c.includes(currencySearch.trim().toLowerCase()))
-                      .map((code) => {
-                        const upper = code.toUpperCase()
-                        const isSelected = code === currency.toLowerCase()
-                        const bal =
-                          liveBalances[code] !== undefined
-                            ? liveBalances[code]
-                            : isSelected
-                              ? state.balance
-                              : 0
-                        return (
-                          <button
-                            key={code}
-                            type="button"
-                            onClick={() => selectLiveCurrency(code)}
-                            className={`w-full flex items-center justify-between px-2 py-2 rounded-lg text-left transition-colors ${
-                              isSelected
-                                ? 'bg-accent/15 text-text'
-                                : 'hover:bg-white/[0.04] text-text'
-                            }`}
-                          >
-                            <span className="font-mono text-xs font-semibold">
-                              {upper === 'THB' ? `THB ${bal.toFixed(2)}` : bal.toFixed(8)}
-                            </span>
-                            <span className="flex items-center gap-1.5">
-                              <span className="w-4 h-4 rounded-full bg-accent/20 text-accent text-[8px] font-bold flex items-center justify-center uppercase">
-                                {upper.slice(0, 2)}
-                              </span>
-                              <span className="font-mono text-xs font-bold">{upper}</span>
-                            </span>
-                          </button>
-                        )
-                      })}
-                  </div>
-                </div>
-              )}
+              <button
+                id="reset-session-btn"
+                type="button"
+                onClick={resetSession}
+                className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-body text-label-sm hover:border-neon-gold hover:text-neon-gold transition-colors duration-state-change"
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  restart_alt
+                </span>
+                <span>Reset</span>
+              </button>
             </div>
-          )}
-        </div>
-
-        {/* Thin Progress Bar */}
-        {mode === 'sim' && (
-          <div className="h-1 rounded-full bg-background overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-accent via-accent2 to-emerald-400 transition-all duration-200"
-              style={{ width: `${progress}%` }}
-            />
           </div>
-        )}
-      </div>
 
-      {/* ================= SCROLLABLE WORKSPACE ================= */}
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-2 pr-0.5">
-        {/* LIVE STATUS / ERROR BANNER (credentials live in Fusion -> Live tab) */}
-        {mode === 'live' && (!apiReady || liveError) && (
-          <div className="bg-surface border border-border rounded-xl px-3 py-2 flex flex-wrap items-center gap-2 text-[11px]">
-            {!apiReady && (
-              <span className="text-amber-300">
-                ไม่พบ backend (/api/health) — LIVE ต้องต่อ FastAPI จึงปิดปุ่มไว้ (SIM ใช้ได้ปกติ)
+          <div className="grid grid-cols-2 gap-gutter-sm flex-1">
+            {sessionTiles.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setDetailMetric(t.key as MetricId)}
+                title={`${t.label} — ดูรายละเอียด`}
+                className="rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md flex flex-col justify-center items-start gap-gutter-xs text-left hover:border-neon-gold/60 transition-colors duration-state-change min-w-0"
+              >
+                <span className="font-body text-label-sm uppercase text-dark-on-surface-variant">{t.label}</span>
+                <span className={`font-mono text-mono-md tabular-nums truncate max-w-full ${t.tone}`}>{t.value}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Session Graph */}
+        <section
+          aria-label="Performance Graph"
+          className={`${
+            expanded ? 'fixed inset-0 z-[60] bg-dark-surface p-gutter-md md:p-gutter-lg overflow-y-auto' : 'lg:col-span-7'
+          } rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-md`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div className="flex items-center gap-gutter-sm">
+              <h2 className="font-body text-title-lg text-dark-on-surface">Session Graph</h2>
+              <span
+                id="graph-summary-pill"
+                className={`px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-low border border-dark-outline-variant font-mono text-mono-sm tabular-nums ${graphSummaryTone}`}
+              >
+                {lastPoint ? formatGraphValue(lastPoint.value) : '—'}
               </span>
-            )}
-            {liveError && <span className="text-red-400">❌ {liveError}</span>}
-          </div>
-        )}
-
-        {/* HERO BALANCE & EQUITY */}
-        <div className="bg-surface border border-border rounded-xl px-4 py-3">
-          <div className="flex items-end justify-between gap-3 flex-wrap">
-            <div className="min-w-0">
-              <div className="text-[10px] uppercase tracking-widest text-muted">
-                Balance · {currency}
+            </div>
+            <div className="flex flex-wrap items-center gap-gutter-xs">
+              <div
+                role="group"
+                aria-label="Graph Metric View"
+                className="inline-flex items-center p-gutter-xs rounded-lg bg-dark-surface-container-low border border-dark-outline-variant gap-gutter-xs"
+              >
+                {(
+                  [
+                    ['pnl', 'PnL'],
+                    ['balance', 'Balance'],
+                    ['roll', 'Roll'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={graphMode === m}
+                    onClick={() => {
+                      setGraphMode(m)
+                      clearGraphHover()
+                    }}
+                    className={`px-gutter-sm py-gutter-xs rounded font-body text-label-sm uppercase transition-colors duration-state-change ${
+                      graphMode === m
+                        ? 'bg-neon-gold text-on-neon-gold'
+                        : 'bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
               <div
-                className={`font-mono font-black leading-none mt-1 ${balanceTone}`}
-                style={{ fontSize: 'clamp(1.75rem, 5vw, 2.75rem)' }}
+                role="group"
+                aria-label="Graph Round Scale"
+                className="inline-flex items-center p-gutter-xs rounded-lg bg-dark-surface-container-low border border-dark-outline-variant gap-gutter-xs"
               >
-                {fmtMoney(state.balance)}
-              </div>
-              <div className="mt-1.5 flex items-center gap-2 text-xs font-mono">
-                <span className={pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                  {pnl >= 0 ? '▲' : '▼'} {pnl >= 0 ? '+' : '-'}
-                  {fmtMoney(Math.abs(pnl))}
-                </span>
-                <span className="text-border">|</span>
-                <span className={pnl >= 0 ? 'text-emerald-400/80' : 'text-red-400/80'}>
-                  {pnlPct >= 0 ? '+' : ''}
-                  {pnlPct.toFixed(2)}%
-                </span>
-              </div>
-            </div>
-
-            <div className="text-right shrink-0">
-              <div className="text-[10px] uppercase tracking-wider text-muted">Equity</div>
-              <div className="font-mono text-base font-bold text-text">{fmtMoney(equityTotal)}</div>
-              <div className="text-[10px] text-muted">balance + vault</div>
-              {state.reason && (
-                <div className="mt-1 inline-block text-[10px] text-text bg-background border border-border rounded-full px-2 py-0.5">
-                  {state.reason}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* METRICS STRIP */}
-        {visibleMetrics.length === 0 ? (
-          <div className="text-center py-4 text-muted text-xs bg-surface border border-border rounded-xl">
-            ยังไม่ได้เลือกค่าที่จะแสดง — กดปุ่ม ⚙ Metrics ด้านบน
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            {visibleMetrics.map((m) => {
-              const d = allMetrics[m.id]
-              return (
-                <div
-                  key={m.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setDetailMetric(m.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      setDetailMetric(m.id)
-                    }
-                  }}
-                  title={`${m.label} — แตะเพื่อดูรายละเอียดเต็ม`}
-                  className="group min-w-0 bg-surface rounded-lg px-2.5 py-2 border border-border hover:border-accent/40 active:border-accent/60 cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[9px] uppercase tracking-wider text-muted truncate">
-                      {m.label}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        toggleMetric(m.id)
-                      }}
-                      aria-label={`Hide ${m.label}`}
-                      className="shrink-0 opacity-0 group-hover:opacity-100 text-[10px] leading-none text-muted hover:text-text transition-opacity px-1"
-                      title="ซ่อน"
-                    >
-                      ×
-                    </button>
-                  </div>
-                  <div
-                    className={`font-mono text-xs font-bold leading-tight truncate mt-0.5 ${d.t}`}
-                    title={d.v}
+                {(
+                  [
+                    ['20', '20R'],
+                    ['50', '50R'],
+                    ['100', '100R'],
+                    ['all', 'ALL'],
+                  ] as const
+                ).map(([rg, label]) => (
+                  <button
+                    key={rg}
+                    type="button"
+                    aria-pressed={graphRange === rg}
+                    onClick={() => {
+                      setGraphRange(rg)
+                      clearGraphHover()
+                    }}
+                    className={`px-gutter-sm py-gutter-xs rounded font-mono text-mono-sm transition-colors duration-state-change ${
+                      graphRange === rg
+                        ? 'bg-dark-primary-container text-dark-on-primary-container'
+                        : 'bg-transparent text-dark-on-surface-variant hover:text-dark-on-surface'
+                    }`}
                   >
-                    {d.v}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-
-        {/* WAGER BAR (MODE 1) */}
-        {cfg.mainMode === 1 && (
-          <div className="flex items-center gap-2 px-1">
-            <span className="text-[9px] uppercase tracking-wider text-muted w-12 shrink-0">Wager</span>
-            <div className="flex-1 h-1.5 rounded-full bg-surface overflow-hidden">
-              <div className="h-full bg-cyan-400/80" style={{ width: `${wagerProgress}%` }} />
-            </div>
-            <span className="text-[10px] font-mono text-muted shrink-0">{wagerProgress.toFixed(0)}%</span>
-          </div>
-        )}
-
-        {/* CHART + LIVE ROLLS */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
-          {/* Equity Chart */}
-          <div
-            ref={chartRef}
-            className={`flex flex-col overflow-hidden ${
-              expanded
-                ? 'fixed inset-0 z-[60] bg-background p-4'
-                : 'lg:col-span-8 bg-surface border border-border rounded-xl p-3 min-h-[220px]'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 mb-2 shrink-0 flex-wrap">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                {expanded ? (
-                  <>
-                    <span
-                      className={`font-mono font-black leading-none ${balanceTone}`}
-                      style={{ fontSize: 'clamp(1.5rem, 5vw, 2.4rem)' }}
-                    >
-                      {fmtMoney(state.balance)}
-                    </span>
-                    <span className="text-[10px] uppercase tracking-wider text-muted">{currency}</span>
-                    <span className={`text-xs font-mono ${pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                      {pnl >= 0 ? '+' : '-'}
-                      {fmtMoney(Math.abs(pnl))} ({pnlPct >= 0 ? '+' : ''}
-                      {pnlPct.toFixed(2)}%)
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-[10px] uppercase tracking-wider text-muted truncate">
-                      Equity Curve
-                    </span>
-                    <span className="text-[10px] font-mono text-muted shrink-0">
-                      {fmtMoney(minEq)} — {fmtMoney(maxEq)}
-                    </span>
-                  </>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {expanded && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={status === 'running' ? pause : resume}
-                      disabled={mode !== 'sim' || status === 'stopped' || status === 'finished'}
-                      className="px-2 py-1 rounded-md text-[11px] bg-card border border-border text-text hover:border-accent disabled:opacity-35"
-                    >
-                      {status === 'running' ? '⏸' : '▶'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (mode === 'live') void runLive()
-                        else void startSim()
-                      }}
-                      disabled={runningLive || status === 'replaying' || (mode === 'live' && !apiReady)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold disabled:opacity-40 ${
-                        mode === 'live' ? 'bg-red-500 text-white' : 'bg-emerald-500 text-gray-950'
-                      }`}
-                    >
-                      {mode === 'live' ? (runningLive ? '…' : '🚀 Live') : status === 'stopped' ? '▶ Start' : '↻ Restart'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={stop}
-                      disabled={status === 'stopped' || status === 'finished'}
-                      className="px-2 py-1 rounded-md text-[11px] bg-card border border-border text-text disabled:opacity-35"
-                    >
-                      ⏹
-                    </button>
-                    <button
-                      type="button"
-                      onClick={toggleStopOnHit}
-                      className={`px-2 py-1 rounded-md text-[11px] border ${
-                        stopOnHit
-                          ? 'border-amber-400/60 bg-amber-400/20 text-amber-300'
-                          : 'border-border bg-card text-muted'
-                      }`}
-                      title="Stop on Hit"
-                    >
-                      🎯
-                    </button>
-                  </>
-                )}
-                <span className="text-[10px] font-mono text-muted">{state.round} rounds</span>
-                <button
-                  type="button"
-                  onClick={toggleFullscreen}
-                  aria-label={expanded ? 'Exit fullscreen' : 'Fullscreen chart'}
-                  className="px-2 py-0.5 rounded-md text-[11px] bg-background border border-border text-muted hover:text-text transition-colors"
-                  title={expanded ? 'Exit fullscreen (Esc)' : 'Fullscreen'}
-                >
-                  {expanded ? '🗗' : '⛶'}
-                </button>
-              </div>
-            </div>
-
-            <div
-              className="relative flex-1 min-h-[160px] bg-background/70 border border-border rounded-lg overflow-hidden select-none touch-pan-y cursor-crosshair"
-              onPointerMove={(e) => {
-                if (equity.length <= 1) return
-                const rect = e.currentTarget.getBoundingClientRect()
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)))
-                setChartHoverIdx(Math.round(ratio * (equity.length - 1)))
-              }}
-              onPointerDown={(e) => {
-                if (equity.length <= 1) return
-                const rect = e.currentTarget.getBoundingClientRect()
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)))
-                setChartHoverIdx(Math.round(ratio * (equity.length - 1)))
-              }}
-              onPointerLeave={() => setChartHoverIdx(null)}
-            >
-              <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
-                {[0, 20, 40, 60, 80, 100].map((y) => (
-                  <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="rgba(148,163,184,0.12)" strokeWidth="0.25" />
+                    {label}
+                  </button>
                 ))}
+              </div>
+              <button
+                id="graph-yscale-btn"
+                type="button"
+                onClick={() => {
+                  setGraphY((v) => (v === 'auto' ? 'zero' : 'auto'))
+                  clearGraphHover()
+                }}
+                className="px-gutter-sm py-gutter-xs rounded-lg bg-dark-surface-container-low border border-dark-outline-variant text-dark-on-surface-variant hover:border-neon-gold hover:text-neon-gold font-mono text-mono-sm transition-colors duration-state-change"
+              >
+                {graphY === 'zero' ? 'Y: ZERO' : 'Y: AUTO'}
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label={expanded ? 'Exit fullscreen' : 'Fullscreen chart'}
+                title={expanded ? 'Exit fullscreen (Esc)' : 'Fullscreen (F)'}
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant text-dark-on-surface-variant hover:border-neon-gold hover:text-neon-gold transition-colors duration-state-change"
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  {expanded ? 'close_fullscreen' : 'open_in_full'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            id="graph-canvas-wrap"
+            ref={chartRef}
+            className="relative w-full rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-md"
+          >
+            <svg
+              id="session-graph-svg"
+              viewBox="0 0 800 220"
+              className="w-full h-48 overflow-visible cursor-crosshair"
+              role="img"
+              aria-label="Session telemetry chart"
+              onPointerMove={updateGraphHover}
+              onPointerDown={updateGraphHover}
+              onPointerLeave={clearGraphHover}
+            >
+              {[0, 1, 2, 3].map((g) => {
+                const v = yMin + ((yMax - yMin) * g) / 3
+                const y = gYAt(v)
+                const lbl = graphMode === 'roll' ? v.toFixed(0) : v.toFixed(3)
+                return (
+                  <g key={`grid-${g}`}>
+                    <line x1={padL} y1={y} x2={GW - padR} y2={y} stroke="#242C3D" strokeWidth="1" />
+                    <text
+                      x={padL - 8}
+                      y={y + 4}
+                      textAnchor="end"
+                      fill="#94A3B8"
+                      fontFamily="Spline Sans Mono, monospace"
+                      fontSize="11"
+                    >
+                      {lbl}
+                    </text>
+                  </g>
+                )
+              })}
+              {hasZeroLine && (
                 <line
-                  x1="0"
-                  y1={startY}
-                  x2="100"
-                  y2={startY}
-                  stroke="rgba(148,163,184,0.5)"
-                  strokeWidth="0.3"
-                  strokeDasharray="1.5 1.5"
+                  x1={padL}
+                  y1={zeroLineY}
+                  x2={GW - padR}
+                  y2={zeroLineY}
+                  stroke="#64748B"
+                  strokeWidth="1"
+                  strokeDasharray="4 4"
                 />
-                {equity.length > 1 && (
-                  <>
-                    <polyline points={`0,100 ${points} 100,100`} fill={areaColor} stroke="none" />
+              )}
+              {graphMode === 'roll' && (
+                <line
+                  x1={padL}
+                  y1={rollThresholdY}
+                  x2={GW - padR}
+                  y2={rollThresholdY}
+                  stroke="#22D3EE"
+                  strokeWidth="1"
+                  strokeDasharray="4 4"
+                />
+              )}
+              {gCount > 0 && (
+                <>
+                  {gCount > 1 && <polygon points={areaPoints} fill={areaColor} />}
+                  {gCount > 1 && (
                     <polyline
                       points={points}
                       fill="none"
                       stroke={lineColor}
-                      strokeWidth="1.4"
-                      vectorEffect="non-scaling-stroke"
+                      strokeWidth="2.2"
                       strokeLinejoin="round"
                       strokeLinecap="round"
                     />
-                  </>
-                )}
-              </svg>
-              {equity.length > 1 && (
-                <>
-                  <div
-                    className="absolute inset-x-0 border-t border-dashed pointer-events-none"
-                    style={{ top: `${nowY}%`, borderColor: lineColor, opacity: 0.45 }}
-                  />
-                  <div
-                    className="absolute right-1.5 -translate-y-1/2 pointer-events-none"
-                    style={{ top: `${Math.max(10, Math.min(90, nowY))}%` }}
-                  >
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-background/90 border ${
-                        pnl >= 0
-                          ? 'border-emerald-500/50 text-emerald-400'
-                          : 'border-red-500/50 text-red-400'
-                      }`}
-                    >
-                      {fmtMoney(equityTotal)}
-                    </span>
-                  </div>
-                  {chartHoverIdx !== null && equity[chartHoverIdx] !== undefined && (() => {
-                    const hv = equity[chartHoverIdx]
-                    const hx = (chartHoverIdx / Math.max(1, equity.length - 1)) * 100
-                    const hy = Math.max(0, Math.min(100, 100 - ((hv - minEq) / span) * 100))
-                    const hpnl = hv - baseline
+                  )}
+                  {gCoords.map((c, idx) => {
+                    const dotColor = c.p.won ? '#34D399' : graphMode === 'roll' ? '#F87171' : lineColor
+                    const rSize = idx === gCoords.length - 1 || c.p.won ? '3.5' : '2.2'
                     return (
-                      <>
-                        <div
-                          className="absolute inset-y-0 border-l border-accent/70 pointer-events-none"
-                          style={{ left: `${hx}%` }}
-                        />
-                        <div
-                          className="absolute w-2.5 h-2.5 rounded-full bg-accent border-2 border-background -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-                          style={{ left: `${hx}%`, top: `${hy}%` }}
-                        />
-                        <div
-                          className="absolute top-1.5 pointer-events-none z-10 px-2 py-1 rounded-md bg-gray-950/95 border border-border shadow-lg text-[10px] font-mono whitespace-nowrap"
-                          style={{
-                            left: hx > 65 ? undefined : `${Math.max(2, hx)}%`,
-                            right: hx > 65 ? `${Math.max(2, 100 - hx)}%` : undefined,
-                          }}
-                        >
-                          <div className="text-muted">
-                            {chartHoverIdx === 0 ? 'Start' : `Round #${chartHoverIdx}`}
-                          </div>
-                          <div className="font-bold text-text">
-                            {fmtMoney(hv)} {currency}
-                          </div>
-                          <div className={hpnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                            {hpnl >= 0 ? '+' : '-'}{fmtMoney(Math.abs(hpnl))}
-                          </div>
-                        </div>
-                      </>
+                      <circle
+                        key={`dot-${c.p.round}-${idx}`}
+                        cx={c.x.toFixed(1)}
+                        cy={c.y.toFixed(1)}
+                        r={rSize}
+                        fill={dotColor}
+                      />
                     )
-                  })()}
-                  <div className="absolute left-1.5 top-1.5 pointer-events-none text-[9px] font-mono text-muted bg-background/75 px-1 rounded">
-                    {fmtMoney(maxEq)}
-                  </div>
-                  <div className="absolute left-1.5 bottom-1.5 pointer-events-none text-[9px] font-mono text-muted bg-background/75 px-1 rounded">
-                    {fmtMoney(minEq)}
-                  </div>
+                  })}
+                  <text
+                    x={padL}
+                    y={GH - 4}
+                    textAnchor="start"
+                    fill="#94A3B8"
+                    fontFamily="Spline Sans Mono, monospace"
+                    fontSize="11"
+                  >
+                    #{gPoints[0].round}
+                  </text>
+                  <text
+                    x={GW - padR}
+                    y={GH - 4}
+                    textAnchor="end"
+                    fill="#94A3B8"
+                    fontFamily="Spline Sans Mono, monospace"
+                    fontSize="11"
+                  >
+                    #{gPoints[gCount - 1].round}
+                  </text>
                 </>
               )}
-              {equity.length <= 1 && (
-                <div className="absolute inset-0 grid place-items-center text-xs text-muted px-4 text-center">
-                  {mode === 'live'
-                    ? 'ตั้งค่า API key ที่แท็บ Fusion → Live แล้วกด 🚀 Run Live'
-                    : 'กด ▶ Start เพื่อเริ่มจำลอง Fusion Bot'}
-                </div>
+              {hoverPoint && (
+                <>
+                  <line
+                    x1={hoverPoint.x}
+                    y1={padT}
+                    x2={hoverPoint.x}
+                    y2={padT + plotH}
+                    stroke="#64748B"
+                    strokeWidth="1"
+                    strokeDasharray="3 3"
+                  />
+                  <circle
+                    cx={hoverPoint.x}
+                    cy={hoverPoint.y}
+                    r="5"
+                    fill="#22D3EE"
+                    stroke="#0B0E14"
+                    strokeWidth="2"
+                  />
+                </>
               )}
-            </div>
+            </svg>
 
-            {expanded && (
-              <>
-                <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 mt-2 shrink-0">
+            {hoverPoint && hoverPx && (
+              <div
+                id="graph-tooltip"
+                className="pointer-events-none absolute z-20 px-gutter-md py-gutter-sm rounded-md bg-dark-surface-container-highest border border-dark-outline-variant shadow-lg flex flex-col gap-gutter-xs whitespace-nowrap"
+                style={{
+                  left: hoverPx.x,
+                  top: hoverPx.y,
+                  transform: `translate(${hoverPx.flipX ? 'calc(-100% - 12px)' : '12px'}, ${
+                    hoverPx.flipY ? '12px' : 'calc(-100% - 10px)'
+                  })`,
+                }}
+              >
+                <span
+                  id="graph-tt-balance"
+                  className={`font-mono text-mono-lg tabular-nums leading-none ${
+                    hoverPoint.p.pnl >= 0 ? 'text-dark-success' : 'text-dark-danger'
+                  }`}
+                >
+                  {hoverPoint.p.balance.toFixed(4)} {currency}
+                </span>
+                <span
+                  id="graph-tt-roll"
+                  className="font-mono text-mono-sm tabular-nums text-dark-on-surface-variant leading-none"
+                >
+                  Roll: {hoverPoint.p.roll !== undefined ? hoverPoint.p.roll.toFixed(2) : '—'} · #{hoverPoint.p.round}
+                </span>
+              </div>
+            )}
+
+            {gCount === 0 && (
+              <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 grid place-items-center px-gutter-md pointer-events-none">
+                <span className="font-body text-body-md text-dark-on-surface-variant text-center max-w-[46ch]">
+                  {graphMode === 'roll'
+                    ? 'ยังไม่มี roll — กด Start Bot แล้วกราฟ Roll จะขึ้นที่นี่'
+                    : mode === 'live'
+                      ? 'ตั้งค่า API key แล้วกด Check / Run LIVE'
+                      : 'กด Start Bot เพื่อเริ่มจำลอง Fusion Bot'}
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-dark-outline-variant mt-gutter-xs">
+              <span id="graph-range-label" className="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">
+                {graphRangeLabel}
+              </span>
+              <span id="graph-hover-readout" className="font-mono text-mono-sm text-neon-gold tabular-nums">
+                {hoverReadout}
+              </span>
+            </div>
+          </div>
+
+          {expanded && (
+            <div className="flex flex-col gap-gutter-md shrink-0">
+              {visibleMetrics.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
                   {visibleMetrics.map((m) => {
                     const d = allMetrics[m.id]
                     return (
@@ -1949,236 +2236,244 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                         key={m.id}
                         type="button"
                         onClick={() => setDetailMetric(m.id)}
-                        title={`${m.label} — แตะเพื่อดูรายละเอียดเต็ม`}
-                        className="min-w-0 text-left bg-surface border border-border hover:border-accent/50 active:border-accent rounded-md px-2 py-1.5 transition-colors"
+                        className="min-w-0 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant hover:border-neon-gold/60 px-gutter-md py-gutter-sm text-left transition-colors"
                       >
-                        <div className="text-[8px] uppercase tracking-wider text-muted truncate">{m.label}</div>
-                        <div className={`font-mono text-xs leading-tight truncate ${d.t}`}>{d.v}</div>
+                        <div className="font-body text-label-sm uppercase text-dark-on-surface-variant truncate">
+                          {m.label}
+                        </div>
+                        <div className={`font-mono text-mono-md truncate ${d.t}`}>{d.v}</div>
                       </button>
                     )
                   })}
                 </div>
-                <div className="mt-2 shrink-0">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[9px] uppercase tracking-wider text-muted">Recent rolls</span>
-                    <span className="text-[9px] text-muted">คลิกที่ roll เพื่อดู bet info</span>
-                  </div>
-                  <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
-                    {state.rolls.length === 0 && <span className="text-[10px] text-muted">—</span>}
-                    {state.rolls.slice(0, 40).map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => setDetailRoll(r)}
-                        className={`shrink-0 px-1.5 py-0.5 rounded border font-mono text-[10px] ${
-                          r.win
-                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
-                            : 'border-red-500/30 bg-red-500/10 text-red-400'
-                        }`}
-                      >
-                        {r.roll.toFixed(2)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Roll-by-roll detail, newest first — same idea as the History tab */}
-                <div className="mt-2 shrink-0 flex flex-col min-h-0 max-h-[30vh]">
-                  <div className="flex items-center justify-between mb-1 shrink-0">
-                    <span className="text-[9px] uppercase tracking-wider text-muted">Roll detail</span>
-                    <span className="text-[9px] text-muted font-mono">
-                      {state.rolls.length} rows
-                    </span>
-                  </div>
-                  <div className="min-h-0 overflow-y-auto custom-scrollbar rounded-lg border border-border">
-                    <table className="w-full text-[10px] font-mono border-collapse">
-                      <thead className="sticky top-0 bg-surface border-b border-border text-[9px] uppercase tracking-wider text-muted z-10">
-                        <tr>
-                          <th className="text-left px-2 py-1.5">#</th>
-                          <th className="text-center px-2 py-1.5">Result</th>
-                          <th className="text-right px-2 py-1.5">Roll</th>
-                          <th className="text-right px-2 py-1.5">Chance</th>
-                          <th className="text-right px-2 py-1.5">Bet</th>
-                          <th className="text-right px-2 py-1.5">P/L</th>
-                          <th className="text-right px-2 py-1.5">Balance</th>
-                          <th className="text-right px-2 py-1.5 hidden sm:table-cell">Con</th>
-                          <th className="text-right px-2 py-1.5 hidden sm:table-cell">Mode</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/40">
-                        {state.rolls.length === 0 && (
-                          <tr>
-                            <td colSpan={9} className="px-2 py-3 text-center text-muted">
-                              ยังไม่มี roll
-                            </td>
-                          </tr>
-                        )}
-                        {state.rolls.map((r) => (
-                          <tr
-                            key={r.id}
-                            onClick={() => setDetailRoll(r)}
-                            className="cursor-pointer hover:bg-white/[0.04] transition-colors"
-                            title={`#${r.round} · ${r.win ? 'WIN' : 'LOSS'} · คลิกดู bet info`}
-                          >
-                            <td className="px-2 py-1 text-muted text-left">#{r.round}</td>
-                            <td className="px-2 py-1 text-center">
-                              <span
-                                className={`px-1 py-0.5 rounded text-[9px] font-bold ${
-                                  r.win
-                                    ? 'bg-emerald-500/15 text-emerald-400'
-                                    : 'bg-red-500/15 text-red-400'
-                                }`}
-                              >
-                                {r.win ? 'WIN' : 'LOSS'}
-                              </span>
-                            </td>
-                            <td className={`px-2 py-1 text-right ${r.win ? 'text-emerald-400' : 'text-red-400'}`}>
-                              {r.roll.toFixed(2)}
-                            </td>
-                            <td className="px-2 py-1 text-right text-muted">{r.chance.toFixed(2)}%</td>
-                            <td className="px-2 py-1 text-right text-cyan-300">{fmtMoney(r.bet)}</td>
-                            <td className={`px-2 py-1 text-right ${r.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                              {r.pnl >= 0 ? '+' : '-'}
-                              {fmtMoney(Math.abs(r.pnl))}
-                            </td>
-                            <td className="px-2 py-1 text-right text-text">{fmtMoney(r.balance)}</td>
-                            <td className="px-2 py-1 text-right text-muted hidden sm:table-cell">
-                              {r.conLoss ?? '—'}
-                            </td>
-                            <td className="px-2 py-1 text-right text-muted hidden sm:table-cell">{r.mode}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Live Rolls Feed */}
-          <div className="lg:col-span-4 bg-surface border border-border rounded-xl p-3 flex flex-col min-h-[220px] max-h-[340px] lg:max-h-none">
-            <div className="flex items-center justify-between mb-1.5 shrink-0">
-              <span className="text-[10px] uppercase tracking-wider text-muted">Live Roll</span>
-              <span className="text-[10px] font-mono text-muted">last 60</span>
-            </div>
-
-            <div
-              onClick={last ? () => setDetailRoll(last) : undefined}
-              title={last ? 'คลิกเพื่อดู bet information' : undefined}
-              className={`rounded-lg border px-2 py-2 mb-2 text-center shrink-0 ${
-                last ? 'cursor-pointer transition-colors hover:border-accent/50' : ''
-              } ${
-                last
-                  ? last.win
-                    ? 'border-emerald-500/40 bg-emerald-500/10'
-                    : 'border-red-500/40 bg-red-500/10'
-                  : 'border-border bg-background/60'
-              }`}
-            >
-              <div
-                className={`font-mono font-black leading-none ${
-                  last ? (last.win ? 'text-emerald-400' : 'text-red-400') : 'text-muted'
-                }`}
-                style={{ fontSize: 'clamp(1.4rem, 3vw, 2rem)' }}
-              >
-                {last ? last.roll.toFixed(2) : '--.--'}
-              </div>
-              <div className="text-[10px] font-mono text-muted mt-1">
-                {last ? (
-                  <>
-                    #{last.round} · {last.mode} · {last.win ? 'WIN' : 'LOSS'}
-                  </>
-                ) : (
-                  'waiting…'
-                )}
-              </div>
-              <div className="text-[10px] font-mono mt-0.5">
-                {last ? (
-                  <>
-                    <span className="text-muted">
-                      ch {last.chance.toFixed(2)}% · pay {last.payout.toFixed(2)}x ·{' '}
-                    </span>
-                    <span className={last.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                      {last.pnl >= 0 ? '+' : '-'}
-                      {fmtMoney(Math.abs(last.pnl))}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-muted">—</span>
-                )}
-              </div>
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 pr-0.5">
-              {state.rolls.length === 0 && (
-                <div className="text-[11px] text-muted text-center py-4">ยังไม่มี roll</div>
               )}
-              {state.rolls.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => setDetailRoll(r)}
-                  title={`#${r.round} · ${r.win ? 'WIN' : 'LOSS'} · คลิกดู bet info`}
-                  className={`w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md border text-[11px] font-mono transition-colors hover:border-accent/40 ${
-                    r.win ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-red-500/25 bg-red-500/5'
-                  }`}
-                >
-                  <span className="text-muted w-9 text-left shrink-0">#{r.round}</span>
-                  <span className={r.win ? 'text-emerald-400' : 'text-red-400'}>{r.roll.toFixed(2)}</span>
-                  <span className={`${r.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'} text-right flex-1`}>
-                    {r.pnl >= 0 ? '+' : '-'}
-                    {fmtMoney(Math.abs(r.pnl))}
-                  </span>
-                </button>
-              ))}
+              <div className="min-h-0 overflow-y-auto rounded-lg border border-dark-outline-variant">
+                <table className="w-full text-mono-sm font-mono border-collapse">
+                  <thead className="sticky top-0 bg-dark-surface-container-high border-b border-dark-outline-variant text-dark-on-surface-variant">
+                    <tr>
+                      <th className="text-left px-gutter-md py-gutter-sm">#</th>
+                      <th className="text-left px-gutter-md py-gutter-sm">Outcome</th>
+                      <th className="text-right px-gutter-md py-gutter-sm">Roll</th>
+                      <th className="text-right px-gutter-md py-gutter-sm">Chance</th>
+                      <th className="text-right px-gutter-md py-gutter-sm">Bet</th>
+                      <th className="text-right px-gutter-md py-gutter-sm">Mult</th>
+                      <th className="text-right px-gutter-md py-gutter-sm">PnL</th>
+                      <th className="text-right px-gutter-md py-gutter-sm">Balance</th>
+                      <th className="text-right px-gutter-md py-gutter-sm hidden sm:table-cell">Con</th>
+                      <th className="text-right px-gutter-md py-gutter-sm hidden sm:table-cell">Mode</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-dark-outline-variant">
+                    {state.rolls.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={10}
+                          className="px-gutter-md py-gutter-lg text-center text-dark-on-surface-variant font-body"
+                        >
+                          ยังไม่มี roll
+                        </td>
+                      </tr>
+                    )}
+                    {state.rolls.map((r) => (
+                      <tr
+                        key={r.id}
+                        onClick={() => setDetailRoll(r)}
+                        className="cursor-pointer hover:bg-dark-surface-container-high/60 transition-colors"
+                        title={`#${r.round} · ${r.win ? 'WON' : 'LOST'} · คลิกดู BET INFORMATION`}
+                      >
+                        <td className="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#{r.round}</td>
+                        <td className="px-gutter-md py-gutter-sm">
+                          <span
+                            className={`px-gutter-sm py-gutter-xs rounded-full font-body text-label-sm ${
+                              r.win
+                                ? 'bg-dark-success-container text-dark-on-success-container'
+                                : 'bg-dark-danger-container text-dark-on-danger-container'
+                            }`}
+                          >
+                            {r.win ? 'WON' : 'LOST'}
+                          </span>
+                        </td>
+                        <td
+                          className={`px-gutter-md py-gutter-sm text-right ${
+                            r.win ? 'text-neon-gold' : 'text-dark-on-surface'
+                          }`}
+                        >
+                          {r.roll.toFixed(2)}
+                        </td>
+                        <td className="px-gutter-md py-gutter-sm text-right text-dark-on-surface-variant">
+                          {r.chance.toFixed(2)}%
+                        </td>
+                        <td className="px-gutter-md py-gutter-sm text-right text-neon-gold">{fmtMoney(r.bet)}</td>
+                        <td className="px-gutter-md py-gutter-sm text-right">{r.payout.toFixed(2)}x</td>
+                        <td
+                          className={`px-gutter-md py-gutter-sm text-right ${
+                            r.pnl >= 0 ? 'text-dark-success' : 'text-dark-danger'
+                          }`}
+                        >
+                          {r.pnl >= 0 ? '+' : ''}
+                          {fmtMoney(r.pnl)}
+                        </td>
+                        <td className="px-gutter-md py-gutter-sm text-right text-dark-on-surface">
+                          {fmtMoney(r.balance)}
+                        </td>
+                        <td className="px-gutter-md py-gutter-sm text-right text-dark-on-surface-variant hidden sm:table-cell">
+                          {r.conLoss ?? '—'}
+                        </td>
+                        <td
+                          className={`px-gutter-md py-gutter-sm text-right hidden sm:table-cell ${
+                            r.mode === 'WAGER' ? 'text-dark-primary' : 'text-dark-tertiary'
+                          }`}
+                        >
+                          {r.mode}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        </div>
+          )}
+        </section>
       </div>
 
-      {/* ================= METRICS SLIDE PANEL ================= */}
+      {/* Live Dice Rolls Feed */}
+      <section
+        aria-label="Live Rolls Feed"
+        className="rounded-xl bg-dark-surface-container border border-dark-outline-variant overflow-hidden flex flex-col"
+      >
+        <div className="px-gutter-lg py-gutter-md border-b border-dark-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+          <div className="flex items-center gap-gutter-sm">
+            <h2 className="font-body text-title-lg text-dark-on-surface">Live Rolls Feed</h2>
+            <span
+              id="feed-count-badge"
+              className="px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-highest font-mono text-mono-sm text-dark-on-surface-variant tabular-nums"
+            >
+              {feedRows.length} rolls
+            </span>
+          </div>
+          <span className="font-body text-label-sm text-dark-on-surface-variant">Range: 0.00 – 99.99</span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-dark-outline-variant bg-dark-surface-container-low text-dark-on-surface-variant">
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Round</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Roll</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Outcome</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase">Mode</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Bet</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Mult</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">PnL</th>
+                <th className="px-gutter-md py-gutter-sm font-body text-label-sm uppercase text-right">Balance</th>
+              </tr>
+            </thead>
+            <tbody
+              id="rolls-tbody"
+              className="divide-y divide-dark-outline-variant font-mono text-mono-sm tabular-nums"
+            >
+              {feedRows.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-gutter-md py-gutter-lg text-center font-body text-body-md text-dark-on-surface-variant"
+                  >
+                    ยังไม่มี roll — กด Start Bot เพื่อเริ่ม
+                  </td>
+                </tr>
+              )}
+              {feedRows.map((r) => (
+                <tr
+                  key={r.id}
+                  onClick={() => setDetailRoll(r)}
+                  className="cursor-pointer hover:bg-dark-surface-container-high/50 transition-colors"
+                  title={`#${r.round} · ${r.win ? 'WON' : 'LOST'} · คลิกดู BET INFORMATION`}
+                >
+                  <td className="px-gutter-md py-gutter-sm text-dark-on-surface-variant">#{r.round}</td>
+                  <td
+                    className={`px-gutter-md py-gutter-sm ${
+                      r.win ? 'text-neon-gold' : 'text-dark-on-surface'
+                    }`}
+                  >
+                    {r.roll.toFixed(2)}
+                  </td>
+                  <td className="px-gutter-md py-gutter-sm">
+                    <span
+                      className={`px-gutter-sm py-gutter-xs rounded-full font-body text-label-sm ${
+                        r.win
+                          ? 'bg-dark-success-container text-dark-on-success-container'
+                          : 'bg-dark-danger-container text-dark-on-danger-container'
+                      }`}
+                    >
+                      {r.win ? 'WON' : 'LOST'}
+                    </span>
+                  </td>
+                  <td
+                    className={`px-gutter-md py-gutter-sm ${
+                      r.mode === 'WAGER' ? 'text-dark-primary' : 'text-dark-tertiary'
+                    }`}
+                  >
+                    {r.mode}
+                  </td>
+                  <td className="px-gutter-md py-gutter-sm text-right">{fmtMoney(r.bet)}</td>
+                  <td className="px-gutter-md py-gutter-sm text-right">{r.payout.toFixed(2)}x</td>
+                  <td
+                    className={`px-gutter-md py-gutter-sm text-right ${
+                      r.pnl >= 0 ? 'text-dark-success' : 'text-dark-danger'
+                    }`}
+                  >
+                    {r.pnl >= 0 ? '+' : ''}
+                    {fmtMoney(r.pnl)}
+                  </td>
+                  <td className="px-gutter-md py-gutter-sm text-right">{fmtMoney(r.balance)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Metrics slide panel */}
       {panelOpen && (
         <>
-          <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40"
-            onClick={() => setPanelOpen(false)}
-          />
-          <div className="fixed inset-y-0 right-0 w-64 bg-surface border-l border-border z-50 flex flex-col p-4 shadow-2xl">
-            <div className="flex items-center justify-between mb-3 shrink-0">
-              <span className="text-xs font-bold text-text">Display Metrics</span>
+          <div className="fixed inset-0 bg-dark-scrim/70 backdrop-blur-sm z-40" onClick={() => setPanelOpen(false)} />
+          <div className="fixed inset-y-0 right-0 w-72 bg-dark-surface-container border-l border-dark-outline-variant z-50 flex flex-col p-gutter-lg shadow-2xl gap-gutter-md">
+            <div className="flex items-center justify-between shrink-0">
+              <span className="font-body text-title-md text-dark-on-surface">Display Metrics</span>
               <button
                 type="button"
                 onClick={() => setPanelOpen(false)}
                 aria-label="Close display panel"
-                className="text-muted hover:text-text p-1"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-dark-on-surface-variant hover:text-dark-on-surface hover:bg-dark-surface-container-high transition-colors"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  close
+                </span>
               </button>
             </div>
 
-            <div className="text-[10px] text-muted mb-1 shrink-0">Presets</div>
-            <div className="grid grid-cols-2 gap-1.5 mb-3 shrink-0">
-              {METRIC_PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => applyPreset(p.metrics)}
-                  className="bg-background hover:bg-card border border-border rounded-lg px-2 py-1.5 text-[11px] text-text flex items-center gap-1.5 transition-colors"
-                >
-                  <span>{p.icon}</span>
-                  {p.label}
-                </button>
-              ))}
+            <div className="shrink-0 flex flex-col gap-gutter-xs">
+              <span className="font-body text-label-sm uppercase text-dark-on-surface-variant">Presets</span>
+              <div className="grid grid-cols-2 gap-gutter-xs">
+                {METRIC_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => applyPreset(p.metrics)}
+                    className="bg-dark-surface-container-low hover:border-neon-gold hover:text-neon-gold border border-dark-outline-variant rounded-lg px-gutter-sm py-gutter-sm font-body text-label-sm text-dark-on-surface flex items-center gap-gutter-xs transition-colors"
+                  >
+                    <span>{p.icon}</span>
+                    {p.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="text-[10px] text-muted mb-2 shrink-0">
+            <div className="font-body text-label-sm text-dark-on-surface-variant shrink-0">
               {activeCount}/{MAX_METRICS} แสดงอยู่ · สูงสุด {MAX_METRICS} ค่า
             </div>
 
-            <div className="flex-1 overflow-y-auto custom-scrollbar space-y-1 pr-1">
+            <div className="flex-1 overflow-y-auto flex flex-col gap-gutter-xs pr-1">
               {METRIC_DEFS.map((m) => {
                 const on = visibility[m.id]
                 const atCap = !on && activeCount >= MAX_METRICS
@@ -2188,47 +2483,95 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                     type="button"
                     onClick={() => toggleMetric(m.id)}
                     disabled={atCap}
-                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors flex items-center justify-between ${
+                    className={`w-full text-left px-gutter-sm py-gutter-sm rounded-lg font-body text-label-lg transition-colors flex items-center justify-between ${
                       atCap
-                        ? 'text-muted opacity-40 cursor-not-allowed'
+                        ? 'text-dark-on-surface-variant opacity-40 cursor-not-allowed'
                         : on
-                          ? 'bg-accent/15 text-text'
-                          : 'text-muted hover:text-text'
+                          ? 'bg-neon-gold/15 text-neon-gold'
+                          : 'text-dark-on-surface-variant hover:text-dark-on-surface hover:bg-dark-surface-container-high/60'
                     }`}
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-gutter-sm">
                       <span>{m.icon}</span>
                       {m.label}
                     </span>
-                    <span className={`w-2 h-2 rounded-full ${on ? 'bg-emerald-400' : 'bg-gray-700'}`} />
+                    <span className={`w-2 h-2 rounded-full ${on ? 'bg-neon-gold' : 'bg-dark-outline-variant'}`} />
                   </button>
                 )
               })}
             </div>
 
-            <div className="mt-3 pt-3 border-t border-border shrink-0">
-              <button
-                type="button"
-                onClick={resetMetrics}
-                className="w-full py-1.5 text-[11px] text-muted hover:text-text"
-              >
-                Reset to default
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={resetMetrics}
+              className="w-full py-gutter-sm rounded-lg border border-dark-outline-variant bg-dark-surface-container-low font-body text-label-sm text-dark-on-surface-variant hover:border-neon-gold hover:text-neon-gold transition-colors shrink-0"
+            >
+              Reset to default
+            </button>
           </div>
         </>
       )}
 
-      {/* Bet information (click a roll) */}
-      {detailRoll && (
-        <RollDetailCard
-          roll={detailRoll}
-          currency={currency}
-          onClose={() => setDetailRoll(null)}
-        />
+      {/* Keyboard shortcuts help (?) */}
+      {showHelp && (
+        <div
+          className="fixed inset-0 z-[70] bg-dark-scrim/80 backdrop-blur-sm grid place-items-center p-gutter-md"
+          onClick={() => setShowHelp(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Keyboard shortcuts"
+        >
+          <div
+            className="w-full max-w-sm rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg shadow-2xl flex flex-col gap-gutter-md"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-gutter-sm">
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="font-body text-label-sm uppercase tracking-wider text-dark-on-surface-variant">
+                  Monitor
+                </span>
+                <span className="font-headline text-headline-md text-neon-gold leading-none">Keyboard shortcuts</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHelp(false)}
+                aria-label="Close shortcuts"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-dark-on-surface-variant hover:text-dark-on-surface hover:bg-dark-surface-container-high transition-colors"
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+            <div className="flex flex-col gap-gutter-sm">
+              {(
+                [
+                  ['Space', 'Pause / Resume (SIM)'],
+                  ['S', 'Start SIM / Run LIVE'],
+                  ['X', 'Stop'],
+                  ['H', 'Toggle Stop on Hit'],
+                  ['F', 'Fullscreen chart'],
+                  ['?', 'Open / close this help'],
+                  ['Esc', 'Close modal / exit fullscreen'],
+                ] as const
+              ).map(([key, desc]) => (
+                <div
+                  key={key}
+                  className="flex items-center justify-between gap-gutter-md bg-dark-surface-container-low border border-dark-outline-variant rounded-lg px-gutter-md py-gutter-sm"
+                >
+                  <span className="font-body text-body-md text-dark-on-surface">{desc}</span>
+                  <kbd className="font-mono text-mono-sm px-gutter-sm py-gutter-xs rounded bg-dark-surface-container-high border border-dark-outline-variant text-neon-gold">
+                    {key}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* Full KPI breakdown (tap/click a metric card) */}
+      {detailRoll && <RollDetailCard roll={detailRoll} currency={currency} onClose={() => setDetailRoll(null)} />}
+
       {detailMetric && (
         <MetricDetailSheet
           title={METRIC_DEFS.find((m) => m.id === detailMetric)?.label ?? detailMetric}

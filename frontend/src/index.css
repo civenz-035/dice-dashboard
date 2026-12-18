@@ -11,43 +11,28 @@
     padding: 0;
   }
 
-  html,
-  body {
-    height: 100%;
-    overflow: hidden;
+  html {
+    min-height: 100%;
   }
 
   body {
-    @apply bg-background text-text font-sans text-sm;
-  }
-
-  body::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background: radial-gradient(
-        ellipse 60% 50% at 20% 0%,
-        rgba(107, 140, 255, 0.12) 0%,
-        transparent 70%
-      ),
-      radial-gradient(
-        ellipse 50% 40% at 80% 100%,
-        rgba(167, 139, 250, 0.1) 0%,
-        transparent 70%
-      );
+    @apply bg-dark-surface text-dark-on-surface font-body text-body-md antialiased;
+    min-height: 100%;
+    overflow-x: hidden;
   }
 
   #root {
     position: relative;
     z-index: 1;
-    height: 100dvh;
+    min-height: 100dvh;
     display: flex;
     flex-direction: column;
-    max-width: 1440px;
-    margin: 0 auto;
-    padding: 0 16px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-headline;
   }
 
   /* Scrollbar styling */
@@ -57,62 +42,120 @@
   }
 
   ::-webkit-scrollbar-track {
-    @apply bg-surface rounded-full;
+    @apply bg-dark-surface-container-lowest rounded-full;
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply bg-accent/30 rounded-full;
+    @apply bg-dark-surface-variant rounded-full;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-accent/50;
+    @apply bg-dark-outline;
+  }
+
+  ::selection {
+    background: rgba(34, 211, 238, 0.9);
+    color: #041e26;
+  }
+
+  /* Midnight Obsidian native form controls (Tailwind forms plugin stand-in) */
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: #22d3ee;
+    color-scheme: dark;
+  }
+
+  input[type='number'],
+  select {
+    color-scheme: dark;
+  }
+
+  select option {
+    background-color: #0b0e14;
+    color: #f1f5f9;
   }
 }
 
 @layer components {
   .btn {
-    @apply rounded-full font-bold cursor-pointer transition-all duration-200 
-           border border-border bg-transparent text-muted 
-           px-5 py-2 text-sm whitespace-nowrap hover:border-accent hover:text-accent;
+    @apply rounded-full font-bold cursor-pointer transition-all duration-200
+           border border-dark-outline-variant bg-transparent text-dark-on-surface-variant
+           px-5 py-2 text-sm whitespace-nowrap hover:border-neon-gold hover:text-neon-gold
+           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-gold/60;
   }
 
   .btn-primary {
-    @apply bg-gradient-to-br from-accent to-accent2 border-0 text-white 
-           shadow-lg shadow-accent/35 hover:translate-y-[-1px];
+    @apply bg-dark-primary-container border border-neon-gold/40 text-dark-on-primary-container
+           shadow-card hover:translate-y-[-1px] hover:bg-dark-primary;
   }
 
   .btn-run {
-    @apply bg-gradient-to-br from-success to-emerald-500 border-0 
-           text-gray-900 font-semibold px-7 py-2.5;
+    @apply bg-dark-success border-0 text-dark-on-success font-semibold px-7 py-2.5
+           hover:brightness-110;
   }
 
   .btn-danger {
-    @apply hover:border-danger hover:text-danger;
+    @apply hover:border-dark-danger hover:text-dark-danger;
   }
 
   .card {
-    @apply bg-card border border-border rounded-xl p-4 overflow-y-auto;
+    @apply bg-dark-surface-container-low border border-dark-outline-variant rounded-xl p-4 overflow-y-auto;
   }
 
   .input-field {
-    @apply bg-surface border border-border rounded-lg text-text 
-           font-mono text-sm p-2 w-full outline-none 
-           focus:border-accent focus:ring-2 focus:ring-accent/15;
+    @apply bg-dark-surface-container-lowest border border-dark-outline-variant rounded-lg text-dark-on-surface
+           font-mono text-sm p-2 w-full outline-none
+           focus:border-neon-gold focus:ring-2 focus:ring-neon-gold/20;
   }
 
   .tab {
-    @apply flex-1 border-0 bg-transparent text-muted font-bold text-sm 
-           px-3 py-2.5 rounded-lg cursor-pointer transition-all 
-           hover:text-text hover:bg-accent/10;
+    @apply flex-1 border-0 bg-transparent text-dark-on-surface-variant font-bold text-sm
+           px-3 py-2.5 rounded-lg cursor-pointer transition-all
+           hover:text-dark-on-surface hover:bg-neon-gold/10;
   }
 
   .tab-active {
-    @apply bg-accent/15 text-accent;
+    @apply bg-neon-gold/15 text-neon-gold;
   }
+
+}
+
+/* Material Symbols + hidden attribute — 1:1 from the exported Stitch shells */
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp,
+.material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  letter-spacing: normal;
+  -webkit-font-feature-settings: 'liga';
+  font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 @layer utilities {
   .font-mono {
-    font-family: ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+    font-family: 'Spline Sans Mono', ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

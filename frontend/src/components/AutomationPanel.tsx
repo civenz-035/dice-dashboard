@@ -17,9 +17,9 @@ interface AutomationPanelProps {
   onConfigChange: (config: AutomationConfig) => void
 }
 
-const INK = 'text-[#1A2B34]'
-const MUTED = 'text-[#56676F]'
-const BORDER = 'border-[#D8E1E4]'
+const INK = 'text-dark-on-surface'
+const MUTED = 'text-dark-on-surface-variant'
+const BORDER = 'border-dark-outline-variant'
 
 function Switch({
   checked,
@@ -37,14 +37,16 @@ function Switch({
       aria-checked={checked}
       aria-label={`เปิด/ปิด ${label}`}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full border motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0E7C86] focus-visible:ring-offset-2 ${
-        checked ? 'bg-[#0E7C86] border-[#0E7C86]' : 'bg-[#D8E1E4] border-[#D8E1E4]'
+      className={`relative h-6 w-11 shrink-0 rounded-full border motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-gold focus-visible:ring-offset-2 focus-visible:ring-offset-dark-background ${
+        checked
+          ? 'bg-dark-primary-container border-dark-primary-container'
+          : 'bg-dark-surface-container-highest border-dark-outline-variant'
       }`}
     >
       <span
         aria-hidden="true"
-        className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm motion-safe:transition-transform motion-reduce:transition-none ${
-          checked ? 'translate-x-5' : 'translate-x-0.5'
+        className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full shadow-sm motion-safe:transition-transform motion-reduce:transition-none ${
+          checked ? 'translate-x-5 bg-dark-on-primary-container' : 'translate-x-0 bg-dark-on-surface-variant'
         }`}
       />
     </button>
@@ -75,7 +77,7 @@ function NumberField({
         value={Number.isFinite(value) ? value : 0}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value === '' ? 0 : parsePrecision8(e.target.value))}
-        className={`h-10 w-24 rounded-lg border bg-white px-2.5 text-right text-sm tabular-nums ${INK} ${BORDER} outline-none focus:border-[#0E7C86] focus:ring-2 focus:ring-[#0E7C86]/20 disabled:cursor-not-allowed disabled:bg-[#F1F5F6] disabled:text-[#7A8A91]`}
+        className="h-10 w-24 rounded-lg border border-dark-outline-variant bg-dark-surface-container-lowest px-2.5 text-right text-sm tabular-nums text-dark-on-surface outline-none focus:border-neon-gold focus:ring-2 focus:ring-neon-gold/20 disabled:cursor-not-allowed disabled:bg-dark-surface-container-low disabled:text-dark-outline"
       />
       {suffix && <span className={`text-xs ${MUTED}`}>{suffix}</span>}
     </label>
@@ -102,7 +104,7 @@ function RuleRow({
   return (
     <div
       className={`flex min-h-[64px] items-center justify-between gap-3 rounded-lg border px-3 py-2.5 motion-safe:transition-colors ${
-        enabled ? 'border-[#B9D6DA] bg-[#F4FAFA]' : `${BORDER} bg-white`
+        enabled ? 'border-accent/35 bg-accent/[0.08]' : `${BORDER} bg-surface`
       }`}
     >
       <div className="flex min-w-0 items-center gap-3">
@@ -142,7 +144,7 @@ function MetricSelect({
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={`h-10 rounded-lg border bg-white px-2 text-sm ${INK} ${BORDER} outline-none focus:border-[#0E7C86] focus:ring-2 focus:ring-[#0E7C86]/20`}
+      className={`h-10 rounded-lg border bg-surface px-2 text-sm ${INK} ${BORDER} outline-none focus:border-neon-gold focus:ring-2 focus:ring-neon-gold/20`}
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>
@@ -233,7 +235,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
           {rules.map((r) => (
             <span
               key={r.id}
-              className="inline-flex items-center rounded-full border border-[#B9D6DA] bg-[#F4FAFA] px-2.5 py-1 text-xs text-[#0B5E66]"
+              className="inline-flex items-center rounded-full border border-accent/35 bg-accent/[0.08] px-2.5 py-1 text-xs text-accent"
             >
               {r.label}
             </span>
@@ -244,12 +246,12 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-[#0a0d14] px-3 py-3 sm:px-6 sm:py-5">
-      <div className="mx-auto w-full max-w-[920px] overflow-hidden rounded-lg bg-white text-[#1A2B34] shadow-2xl ring-1 ring-black/10">
-        <header className="border-b border-[#E6EDEF] px-4 py-5 sm:px-6">
+    <div className="h-full overflow-y-auto bg-dark-background px-3 py-3 sm:px-6 sm:py-5">
+      <div className="mx-auto w-full max-w-[920px] overflow-hidden rounded-lg bg-surface text-dark-on-surface shadow-raised ring-1 ring-black/10">
+        <header className="border-b border-border px-4 py-5 sm:px-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0E7C86]">
+              <div className="text-xs font-semibold uppercase tracking-[0.14em] text-neon-gold">
                 ตั้งค่าอัตโนมัติ
               </div>
               <h1 className="mt-1.5 text-[22px] font-semibold leading-tight sm:text-2xl">
@@ -262,13 +264,13 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
             <div
               className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${
                 draft.enabled
-                  ? 'border-[#B9D6DA] bg-[#F4FAFA] text-[#0B5E66]'
-                  : 'border-[#D8E1E4] bg-[#F7F9FA] text-[#56676F]'
+                  ? 'border-accent/35 bg-accent/[0.08] text-accent'
+                  : 'border-border bg-surface text-dark-on-surface-variant'
               }`}
             >
               <span
                 aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${draft.enabled ? 'bg-[#0E7C86]' : 'bg-[#9AA8AE]'}`}
+                className={`h-2 w-2 rounded-full ${draft.enabled ? 'bg-accent' : 'bg-dark-outline'}`}
               />
               {draft.enabled ? 'Auto เปิดอยู่' : 'Auto ปิดอยู่'}
             </div>
@@ -277,7 +279,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
 
         <div className="space-y-5 px-4 py-5 sm:px-6">
           <section aria-labelledby="auto-main-toggle">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#B9D6DA] bg-[#F4FAFA] px-4 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/35 bg-accent/[0.08] px-4 py-3.5">
               <div className="flex min-w-0 items-center gap-3">
                 <Switch
                   checked={draft.enabled}
@@ -297,7 +299,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
           </section>
 
           {activeRules.length > 0 && (
-            <section aria-label="กฎที่เปิดอยู่" className="space-y-2.5 rounded-lg border border-[#E6EDEF] bg-[#FAFCFC] px-4 py-3">
+            <section aria-label="กฎที่เปิดอยู่" className="space-y-2.5 rounded-lg border border-border bg-background px-4 py-3">
               <div className="flex items-center justify-between gap-2">
                 <div className={`text-sm font-semibold ${INK}`}>กำลังทำงาน {activeRules.length} เงื่อนไข</div>
                 <div className={`text-xs ${MUTED}`}>
@@ -353,7 +355,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
               aria-expanded={advancedOpen}
               aria-controls="auto-advanced-panel"
               onClick={() => setAdvancedOpen((v) => !v)}
-              className={`flex w-full items-center justify-between gap-3 rounded-lg border ${BORDER} bg-white px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#0E7C86] focus-visible:ring-offset-2`}
+              className={`flex w-full items-center justify-between gap-3 rounded-lg border ${BORDER} bg-surface px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-neon-gold focus-visible:ring-offset-2`}
             >
               <span>
                 <span className={`block text-sm font-semibold ${INK}`}>ตั้งค่าขั้นสูง</span>
@@ -363,7 +365,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
               </span>
               <span className="flex items-center gap-2">
                 {advancedRules.length > 0 && (
-                  <span className="rounded-full bg-[#E8F2F3] px-2 py-0.5 text-xs font-medium text-[#0B5E66]">
+                  <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">
                     เปิด {advancedRules.length}
                   </span>
                 )}
@@ -381,7 +383,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
             </button>
 
             {advancedOpen && (
-              <div id="auto-advanced-panel" className="mt-2.5 space-y-5 rounded-lg border border-[#E6EDEF] bg-[#FAFCFC] px-4 py-4">
+              <div id="auto-advanced-panel" className="mt-2.5 space-y-5 rounded-lg border border-border bg-background px-4 py-4">
                 <div>
                   <SectionTitle note="รีเซ็ตไม้เมื่อชนะ">เมื่อชนะ</SectionTitle>
                   <div className="grid gap-2 md:grid-cols-2">
@@ -493,7 +495,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
                   <SectionTitle note="LIVE จะหยุดให้อัตโนมัติจนกว่าระบบถอน/ทิปจะพร้อม">
                     Auto Withdraw
                   </SectionTitle>
-                  <div className="space-y-2.5 rounded-lg border border-[#D8E1E4] bg-white p-3">
+                  <div className="space-y-2.5 rounded-lg border border-border bg-surface p-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <Switch
@@ -507,7 +509,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
                       </div>
                     </div>
                     <div className={draft.advanced.autoWithdraw.enabled ? 'grid gap-2.5 sm:grid-cols-2' : 'hidden'}>
-                      <div className="rounded-lg border border-[#E6EDEF] p-3">
+                      <div className="rounded-lg border border-border p-3">
                         <div className={`mb-2 text-xs font-semibold ${MUTED}`}>ขีดจำกัดล่าง</div>
                         <div className="flex flex-wrap items-center gap-2">
                           <MetricSelect
@@ -525,7 +527,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
                           <span className={`text-sm ${MUTED}`}>แล้วหยุด</span>
                         </div>
                       </div>
-                      <div className="rounded-lg border border-[#E6EDEF] p-3">
+                      <div className="rounded-lg border border-border p-3">
                         <div className={`mb-2 text-xs font-semibold ${MUTED}`}>ขีดจำกัดบน</div>
                         <div className="flex flex-wrap items-center gap-2">
                           <MetricSelect
@@ -608,11 +610,11 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
           </section>
         </div>
 
-        <footer className="sticky bottom-0 border-t border-[#E6EDEF] bg-white/95 px-4 py-3.5 backdrop-blur sm:px-6">
+        <footer className="sticky bottom-0 border-t border-border bg-surface/95 px-4 py-3.5 backdrop-blur sm:px-6">
           {(errors.length > 0 || saveError) && (
             <div
               role="alert"
-              className="mb-3 rounded-lg border border-[#E7B9B5] bg-[#FDF4F3] px-3 py-2 text-xs text-[#8A2E26]"
+              className="mb-3 rounded-lg border border-dark-danger/50 bg-dark-danger-container px-3 py-2 text-xs text-dark-on-danger-container"
             >
               {saveError ?? `แก้ไขก่อนบันทึก: ${errors[0]}${errors.length > 1 ? ` และอีก ${errors.length - 1} รายการ` : ''}`}
             </div>
@@ -630,14 +632,14 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
                   <button
                     type="button"
                     onClick={handleResetDefaults}
-                    className="h-10 rounded-lg border border-[#E7B9B5] bg-[#FDF4F3] px-3 text-sm font-medium text-[#8A2E26] outline-none focus-visible:ring-2 focus-visible:ring-[#0E7C86] focus-visible:ring-offset-2"
+                    className="h-10 rounded-lg border border-dark-danger/50 bg-dark-danger-container px-3 text-sm font-medium text-dark-on-danger-container outline-none focus-visible:ring-2 focus-visible:ring-neon-gold focus-visible:ring-offset-2"
                   >
                     ยืนยันคืนค่าเริ่มต้น
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmReset(false)}
-                    className={`h-10 rounded-lg border ${BORDER} bg-white px-3 text-sm ${INK} outline-none focus-visible:ring-2 focus-visible:ring-[#0E7C86] focus-visible:ring-offset-2`}
+                    className={`h-10 rounded-lg border ${BORDER} bg-surface px-3 text-sm ${INK} outline-none focus-visible:ring-2 focus-visible:ring-neon-gold focus-visible:ring-offset-2`}
                   >
                     ยกเลิก
                   </button>
@@ -646,7 +648,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
                 <button
                   type="button"
                   onClick={handleResetDefaults}
-                  className={`h-10 rounded-lg border ${BORDER} bg-white px-3 text-sm ${INK} outline-none hover:bg-[#F7F9FA] focus-visible:ring-2 focus-visible:ring-[#0E7C86] focus-visible:ring-offset-2`}
+                  className={`h-10 rounded-lg border ${BORDER} bg-surface px-3 text-sm ${INK} outline-none hover:bg-dark-surface-container-high focus-visible:ring-2 focus-visible:ring-neon-gold focus-visible:ring-offset-2`}
                 >
                   คืนค่าเริ่มต้น
                 </button>
@@ -655,7 +657,7 @@ const AutomationPanel = ({ config, onConfigChange }: AutomationPanelProps) => {
                 type="button"
                 onClick={handleSave}
                 disabled={saving || errors.length > 0}
-                className="h-10 rounded-lg bg-[#0E7C86] px-4 text-sm font-semibold text-white outline-none hover:bg-[#0B6770] disabled:cursor-not-allowed disabled:bg-[#9CBCC0] focus-visible:ring-2 focus-visible:ring-[#0E7C86] focus-visible:ring-offset-2"
+                className="h-10 rounded-lg bg-dark-primary-container px-4 text-sm font-semibold text-dark-on-primary-container outline-none hover:bg-dark-primary disabled:cursor-not-allowed disabled:bg-dark-surface-container-highest disabled:text-dark-outline focus-visible:ring-2 focus-visible:ring-neon-gold focus-visible:ring-offset-2 focus-visible:ring-offset-dark-background"
               >
                 {saving ? 'กำลังบันทึก…' : draft.enabled ? 'บันทึกและเปิดใช้งาน' : 'บันทึกการตั้งค่า'}
               </button>

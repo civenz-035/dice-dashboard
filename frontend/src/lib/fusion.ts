@@ -181,6 +181,10 @@ export type SimSessionRoll = {
   balance: number
   vault: number
   mode: 'WAGER' | 'PROFIT'
+  /** Dice roll value 0–99.99 (optional on old snapshots). */
+  roll?: number
+  /** Consecutive-loss step for this roll (optional on old snapshots). */
+  conLoss?: number
 }
 
 export type SimSessionSnapshot = {

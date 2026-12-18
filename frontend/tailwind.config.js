@@ -1,4 +1,84 @@
 /** @type {import('tailwindcss').Config} */
+
+// Midnight Obsidian design system — Dice Lab · Fusion Bot Dashboard
+// Tokens ported 1:1 from the exported Stitch screens
+// (stitch_neon_high_low_dice_simulator/*/code.html).
+const obsidian = {
+  'neon-gold': '#22D3EE',
+  'on-neon-gold': '#041E26',
+  'on-neon': '#082F49',
+  'high-zone': '#BE123C',
+  'on-high-zone': '#FFE4E6',
+  'low-zone': '#0E7490',
+  'on-low-zone': '#ECFEFF',
+
+  'dark-background': '#0B0E14',
+  'dark-on-background': '#F1F5F9',
+  'dark-surface': '#0B0E14',
+  'dark-surface-dim': '#07090E',
+  'dark-surface-bright': '#232B3D',
+  'dark-surface-container-lowest': '#07090E',
+  'dark-surface-container-low': '#0F131C',
+  'dark-surface-container': '#131823',
+  'dark-surface-container-high': '#1A202E',
+  'dark-surface-container-highest': '#232B3D',
+  'dark-on-surface': '#F1F5F9',
+  'dark-surface-variant': '#242C3D',
+  'dark-on-surface-variant': '#94A3B8',
+  'dark-outline': '#64748B',
+  'dark-outline-variant': '#242C3D',
+
+  'dark-primary': '#38BDF8',
+  'dark-on-primary': '#082F49',
+  'dark-primary-container': '#0E7490',
+  'dark-on-primary-container': '#CFFAFE',
+  'dark-secondary': '#F8FAFC',
+  'dark-on-secondary': '#0F172A',
+  'dark-secondary-container': '#67E8F9',
+  'dark-on-secondary-container': '#083344',
+  'dark-tertiary': '#FDA4AF',
+  'dark-on-tertiary': '#4C0519',
+  'dark-tertiary-container': '#BE123C',
+  'dark-on-tertiary-container': '#FFE4E6',
+  'dark-error': '#FCA5A5',
+  'dark-on-error': '#450A0A',
+  'dark-error-container': '#7F1D1D',
+  'dark-on-error-container': '#FEE2E2',
+  'dark-inverse-surface': '#F1F5F9',
+  'dark-inverse-on-surface': '#0F172A',
+  'dark-inverse-primary': '#0284C7',
+  'dark-shadow': '#000000',
+  'dark-scrim': '#000000',
+  'dark-success': '#34D399',
+  'dark-on-success': '#022C22',
+  'dark-success-container': '#064E3B',
+  'dark-on-success-container': '#A7F3D0',
+  'dark-danger': '#F87171',
+  'dark-on-danger': '#450A0A',
+  'dark-danger-container': '#3F1118',
+  'dark-on-danger-container': '#FCA5A5',
+}
+
+// Legacy semantic names used across the app components, remapped onto the
+// Midnight Obsidian palette so existing markup adopts the new skin.
+const semantic = {
+  background: obsidian['dark-background'],
+  surface: obsidian['dark-surface-container-low'],
+  card: obsidian['dark-surface-container'],
+  'surface-high': obsidian['dark-surface-container-high'],
+  'surface-highest': obsidian['dark-surface-container-highest'],
+  border: obsidian['dark-outline-variant'],
+  accent: '#22D3EE',
+  'accent-dim': '#0E7490',
+  accent2: '#38BDF8',
+  primary: '#38BDF8',
+  success: '#34D399',
+  danger: '#F87171',
+  warning: '#FBBF24',
+  text: '#F1F5F9',
+  muted: '#94A3B8',
+}
+
 export default {
   content: [
     "./index.html",
@@ -7,30 +87,100 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: '#0a0d14',
-        surface: '#111622',
-        card: '#161d2e',
-        accent: '#6B8CFF',
-        accent2: '#a78bfa',
-        success: '#34d399',
-        danger: '#f87171',
-        warning: '#fb923c',
-        text: '#e2e8f0',
-        muted: '#7d8aa5',
-        border: 'rgba(99,120,200,0.18)'
+        ...semantic,
+        ...obsidian,
+        // Legacy Tailwind palette classes used in component markup, remapped
+        // onto the obsidian scale so the whole app reskins coherently.
+        gray: {
+          300: '#94A3B8',
+          400: '#94A3B8',
+          500: '#64748B',
+          600: '#475569',
+          700: '#334155',
+          800: '#1A202E',
+          900: '#0F131C',
+          950: '#0B0E14',
+        },
+        emerald: {
+          300: '#A7F3D0',
+          400: '#34D399',
+          500: '#10B981',
+        },
+        red: {
+          300: '#FCA5A5',
+          400: '#F87171',
+          500: '#EF4444',
+        },
+        cyan: {
+          300: '#67E8F9',
+          400: '#22D3EE',
+          500: '#06B6D4',
+        },
+        amber: {
+          300: '#FCD34D',
+          400: '#FBBF24',
+        },
+        slate: {
+          300: '#CBD5E1',
+          400: '#94A3B8',
+          500: '#64748B',
+        },
       },
       borderRadius: {
-        'lg': '12px',
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '28px',
+        'full': '9999px',
       },
-      animation: {
-        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-        'blink': 'blink 2s infinite',
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
       },
-      keyframes: {
-        blink: {
-          '50%': { opacity: '0.35' }
-        }
-      }
+      fontFamily: {
+        display: ['"Alatsi"', 'sans-serif'],
+        headline: ['"Alatsi"', 'sans-serif'],
+        title: ['"Instrument Sans"', 'sans-serif'],
+        body: ['"Instrument Sans"', 'sans-serif'],
+        label: ['"Instrument Sans"', 'sans-serif'],
+        mono: ['"Spline Sans Mono"', 'ui-monospace', 'monospace'],
+        sans: ['"Instrument Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '60px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.15px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-lg': ['32px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'dice-tumble': '900ms',
+        'surface-enter': '240ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'dice-tumble': 'cubic-bezier(0.18, 0.89, 0.32, 1.12)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+      boxShadow: {
+        card: '0 8px 24px rgba(0, 0, 0, 0.4)',
+        raised: '0 12px 32px rgba(0, 0, 0, 0.55)',
+      },
     },
   },
   plugins: [],
