@@ -164,3 +164,12 @@ start.bat -Sim     # เฉพาะ frontend ไม่เปิด backend
 - `603b4ef` 2026-12-04 — `feat(fusion): add named strategy manager (SSOT + offline fallback)`
 - `b6a43e4`, `31b9b8e`, `ee3fe29`, `a0f17c8`, `893a135`, `dfa816a`, `d047575` — config write-back ลง `fusion.env`, ย้าย `/api` ไปมือถือ Termux, runbook/docs, deploy Lightsail, one-command launcher, bind live API กับ Tailscale IP
 - `docs/TEST_REPORT.md` — pass ล่าสุด 2026-12-04: config write-back + Termux migration (20/20 checks) — **real LIVE round ยังไม่เคยทดสอบ**
+
+## Deploy Log
+
+### 2026-12-18
+- **Commit:** f4adf26 Major: UI Refresh (Midnight Obsidian) + Session Graph + Replay + Session Reset
+- **Frontend:** Deployed to Lightsail dice-lab (32.236.222.3) via scp
+- **Backend:** Termux sync complete, dice-api restarted OK
+- **Tests:** 31/31 fusion+auto-calc, 5/5 vault, 14/14 minbet, 10/10 automation, all passed
+- **Status:** https://32-236-222-3.sslip.io/ online, /api/health OK
