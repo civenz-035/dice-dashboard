@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Header Preview - 3 Variants</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Custom CSS Variables */
+    :root {
+      --bg-dark: #0a0a0f;
+      --bg-surface: #12121a;
+      --border: #2a2a3a;
+      --text: #e4e4e7;
+      --muted: #71717a;
+      --accent: #8b5cf6;
+      --accent2: #3b82f6;
+    }
+    
+    body {
+      background: var(--bg-dark);
+      min-height: 100vh;
+    }
+    
+    .preview-section {
+      padding: 2rem;
+      border-bottom: 1px solid var(--border);
+    }
+    
+    .preview-label {
+      color: #71717a;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 1rem;
+    }
+
+    /* Glassmorphism Effect */
+    .glass {
+      background: rgba(18, 18, 26, 0.7);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    /* Neon Glow Effect */
+    .neon-glow {
+      box-shadow: 0 0 20px rgba(6, 182, 212, 0.3), 
+                  0 0 40px rgba(6, 182, 212, 0.1);
+    }
+    .neon-text {
+      text-shadow: 0 0 10px rgba(6, 182, 212, 0.5);
+    }
+  </style>
+</head>
+<body class="text-gray-200">
+
+  <!-- Variant 1: Glassmorphism Modern -->
+  <div class="preview-section">
+    <div class="preview-label">Variant 1: 🎯 Glassmorphism Modern</div>
+    <header class="flex items-center justify-between gap-3 py-3 px-4 rounded-xl glass">
+      <div class="flex items-center gap-3 shrink-0">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-violet-500 to-blue-500 text-white flex items-center justify-center text-lg shadow-lg shadow-violet-500/30">
+          💎
+        </div>
+        <div class="leading-tight">
+          <div class="text-base font-bold text-white tracking-tight">Dice Lab</div>
+          <div class="text-[11px] text-gray-400">Fusion Engine</div>
+        </div>
+      </div>
+
+      <!-- Tab Nav -->
+      <nav class="flex items-center gap-1 bg-white/5 rounded-lg p-1">
+        <button class="px-4 py-1.5 rounded-md bg-violet-500/20 text-violet-300 text-sm font-medium transition-all">Monitor</button>
+        <button class="px-4 py-1.5 rounded-md text-gray-400 hover:text-white text-sm font-medium transition-all">Config</button>
+        <button class="px-4 py-1.5 rounded-md text-gray-400 hover:text-white text-sm font-medium transition-all">History</button>
+        <button class="px-4 py-1.5 rounded-md text-gray-400 hover:text-white text-sm font-medium transition-all">Settings</button>
+      </nav>
+
+      <!-- Status -->
+      <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 shrink-0">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"></span>
+        <span class="text-xs font-mono text-gray-400">API Online</span>
+      </div>
+    </header>
+  </div>
+
+  <!-- Variant 2: Minimal Compact -->
+  <div class="preview-section">
+    <div class="preview-label">Variant 2: ⚡ Minimal Compact</div>
+    <header class="flex items-center justify-between gap-3 py-3 px-4" style="background: transparent;">
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="w-7 h-7 rounded-lg bg-zinc-800 text-white flex items-center justify-center text-sm">
+          💎
+        </div>
+        <div class="leading-tight">
+          <div class="text-sm font-semibold text-zinc-200">Dice Lab</div>
+          <div class="text-[10px] text-zinc-500">Fusion Engine</div>
+        </div>
+      </div>
+
+      <!-- Tab Nav -->
+      <nav class="flex items-center gap-0">
+        <button class="px-3 py-1.5 text-zinc-400 hover:text-white text-xs font-medium border-b-2 border-violet-500 transition-all">Monitor</button>
+        <button class="px-3 py-1.5 text-zinc-500 hover:text-zinc-300 text-xs font-medium border-b-2 border-transparent transition-all">Config</button>
+        <button class="px-3 py-1.5 text-zinc-500 hover:text-zinc-300 text-xs font-medium border-b-2 border-transparent transition-all">History</button>
+        <button class="px-3 py-1.5 text-zinc-500 hover:text-zinc-300 text-xs font-medium border-b-2 border-transparent transition-all">Settings</button>
+      </nav>
+
+      <!-- Status -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+        <span class="text-[11px] font-mono text-zinc-500">online</span>
+      </div>
+    </header>
+  </div>
+
+  <!-- Variant 3: Gaming Neon -->
+  <div class="preview-section">
+    <div class="preview-label">Variant 3: 🎮 Gaming Neon</div>
+    <header class="flex items-center justify-between gap-3 py-3 px-4 rounded-lg neon-glow" style="background: rgba(6, 182, 212, 0.05); border: 1px solid rgba(6, 182, 212, 0.2);">
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400 to-blue-600 text-white flex items-center justify-center text-base shadow-lg shadow-cyan-500/40 neon-text">
+          💎
+        </div>
+        <div class="leading-tight">
+          <div class="text-sm font-bold text-cyan-300 tracking-tight neon-text">Dice Lab</div>
+          <div class="text-[10px] text-cyan-500/70">Fusion Engine</div>
+        </div>
+      </div>
+
+      <!-- Tab Nav -->
+      <nav class="flex items-center gap-1">
+        <button class="px-4 py-1.5 rounded-md bg-cyan-500/20 text-cyan-300 text-sm font-medium border border-cyan-500/30 shadow-[0_0_10px_rgba(6,182,212,0.2)] transition-all">Monitor</button>
+        <button class="px-4 py-1.5 rounded-md text-cyan-400/60 hover:text-cyan-300 hover:bg-cyan-500/10 text-sm font-medium transition-all">Config</button>
+        <button class="px-4 py-1.5 rounded-md text-cyan-400/60 hover:text-cyan-300 hover:bg-cyan-500/10 text-sm font-medium transition-all">History</button>
+        <button class="px-4 py-1.5 rounded-md text-cyan-400/60 hover:text-cyan-300 hover:bg-cyan-500/10 text-sm font-medium transition-all">Settings</button>
+      </nav>
+
+      <!-- Status -->
+      <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 shrink-0">
+        <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_10px_rgba(6,182,212,0.8)] animate-pulse"></span>
+        <span class="text-xs font-mono text-cyan-300">ONLINE</span>
+      </div>
+    </header>
+  </div>
+
+</body>
+</html>
