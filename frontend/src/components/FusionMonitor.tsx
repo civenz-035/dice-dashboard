@@ -1259,13 +1259,18 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
   const points = gCoords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ')
   const lastPoint = gPoints.length ? gPoints[gPoints.length - 1] : null
   const lastValue = lastPoint ? lastPoint.value : 0
-  const lineColor = graphMode === 'pnl' ? (lastValue >= 0 ? '#34D399' : '#F87171') : '#22D3EE'
+  const lineColor =
+    graphMode === 'pnl'
+      ? lastValue >= 0
+        ? 'rgb(var(--dl-dark-success))'
+        : 'rgb(var(--dl-dark-danger))'
+      : 'rgb(var(--dl-neon-gold))'
   const areaColor =
     graphMode === 'pnl'
       ? lastValue >= 0
-        ? 'rgba(52,211,153,0.12)'
-        : 'rgba(248,113,113,0.12)'
-      : 'rgba(34,211,238,0.12)'
+        ? 'rgb(var(--dl-dark-success) / 0.12)'
+        : 'rgb(var(--dl-dark-danger) / 0.12)'
+      : 'rgb(var(--dl-neon-gold) / 0.12)'
   const areaBaseY = graphMode === 'pnl' && yMin <= 0 && yMax >= 0 ? gYAt(0) : padT + plotH
   const areaPoints = gCount
     ? `${gCoords[0].x.toFixed(1)},${areaBaseY.toFixed(1)} ${points} ${gCoords[gCount - 1].x.toFixed(1)},${areaBaseY.toFixed(1)}`
@@ -2067,13 +2072,13 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                 const lbl = graphMode === 'roll' ? v.toFixed(0) : v.toFixed(3)
                 return (
                   <g key={`grid-${g}`}>
-                    <line x1={padL} y1={y} x2={GW - padR} y2={y} stroke="#242C3D" strokeWidth="1" />
+                    <line x1={padL} y1={y} x2={GW - padR} y2={y} stroke="rgb(var(--dl-dark-outline-variant))" strokeWidth="1" />
                     <text
                       x={padL - 8}
                       y={y + 4}
                       textAnchor="end"
-                      fill="#94A3B8"
-                      fontFamily="Spline Sans Mono, monospace"
+                      fill="rgb(var(--dl-dark-on-surface-variant))"
+                      fontFamily="var(--dl-font-mono, 'Spline Sans Mono'), monospace"
                       fontSize="11"
                     >
                       {lbl}
@@ -2087,7 +2092,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                   y1={zeroLineY}
                   x2={GW - padR}
                   y2={zeroLineY}
-                  stroke="#64748B"
+                  stroke="rgb(var(--dl-dark-outline))"
                   strokeWidth="1"
                   strokeDasharray="4 4"
                 />
@@ -2098,7 +2103,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                   y1={rollThresholdY}
                   x2={GW - padR}
                   y2={rollThresholdY}
-                  stroke="#22D3EE"
+                  stroke="rgb(var(--dl-neon-gold))"
                   strokeWidth="1"
                   strokeDasharray="4 4"
                 />
@@ -2117,7 +2122,11 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                     />
                   )}
                   {gCoords.map((c, idx) => {
-                    const dotColor = c.p.won ? '#34D399' : graphMode === 'roll' ? '#F87171' : lineColor
+                    const dotColor = c.p.won
+                      ? 'rgb(var(--dl-dark-success))'
+                      : graphMode === 'roll'
+                        ? 'rgb(var(--dl-dark-danger))'
+                        : lineColor
                     const rSize = idx === gCoords.length - 1 || c.p.won ? '3.5' : '2.2'
                     return (
                       <circle
@@ -2133,8 +2142,8 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                     x={padL}
                     y={GH - 4}
                     textAnchor="start"
-                    fill="#94A3B8"
-                    fontFamily="Spline Sans Mono, monospace"
+                    fill="rgb(var(--dl-dark-on-surface-variant))"
+                    fontFamily="var(--dl-font-mono, 'Spline Sans Mono'), monospace"
                     fontSize="11"
                   >
                     #{gPoints[0].round}
@@ -2143,8 +2152,8 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                     x={GW - padR}
                     y={GH - 4}
                     textAnchor="end"
-                    fill="#94A3B8"
-                    fontFamily="Spline Sans Mono, monospace"
+                    fill="rgb(var(--dl-dark-on-surface-variant))"
+                    fontFamily="var(--dl-font-mono, 'Spline Sans Mono'), monospace"
                     fontSize="11"
                   >
                     #{gPoints[gCount - 1].round}
@@ -2158,7 +2167,7 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                     y1={padT}
                     x2={hoverPoint.x}
                     y2={padT + plotH}
-                    stroke="#64748B"
+                    stroke="rgb(var(--dl-dark-outline))"
                     strokeWidth="1"
                     strokeDasharray="3 3"
                   />
@@ -2166,8 +2175,8 @@ const FusionMonitor = ({ isActive = true }: { isActive?: boolean }) => {
                     cx={hoverPoint.x}
                     cy={hoverPoint.y}
                     r="5"
-                    fill="#22D3EE"
-                    stroke="#0B0E14"
+                    fill="rgb(var(--dl-neon-gold))"
+                    stroke="rgb(var(--dl-dark-background))"
                     strokeWidth="2"
                   />
                 </>

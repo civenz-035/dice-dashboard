@@ -17,6 +17,7 @@ import {
   allowedLossesFor,
   createFusionState,
   divisorByMul,
+  stepFusion,
 } from '../frontend/src/lib/fusion.ts'
 
 let pass = 0
@@ -128,6 +129,65 @@ console.log('\nFusion min-bet cap\n')
     'manual ladder at MIN BET fits the capital',
     divisorByMul(1.006, s.allowedLosses) * s.baseBet <= s.cycleStartBalance,
   )
+}
+
+// ── 5. loss ladder must not shrink by itself ─────────────────────────
+// Bug: after reaching allowedLosses the engine reset nextBet to baseBet
+// mid-streak (locking in the whole ladder loss), and when the next ladder
+// bet exceeded the balance it shrank the bet to 90% of balance instead of
+// letting the run finish at balance 0 / win.
+{
+  const originalRandom = Math.random
+  Math.random = () => 0 // roll = 0 -> always lose (chance 49.5%)
+
+  try {
+    const cfg = {
+      ...DEFAULT_FUSION,
+      startBalance: 100,
+      mainMode: 2,
+      enableVault: false,
+      autoCalBaseBet: false,
+      manualBaseBet: 1,
+      autoCalLossMul: false,
+      manualLossMul: 2,
+      autoCalAllowedLoss: false,
+      allowedLosses: 3,
+      minBet: 0.01,
+      autoChance: false,
+      chanceFixed: 49.5,
+      chanceMin: 49.5,
+      chanceMax: 49.5,
+      stopProfit: 0,
+      stopLoss: 0,
+      stopLossStreak: 0,
+      maxRounds: 100,
+    }
+    const s = createFusionState(cfg)
+    stepFusion(s, cfg)
+    stepFusion(s, cfg)
+    stepFusion(s, cfg)
+    console.log(`after 3 losses: nextBet=${s.nextBet} conLoss=${s.consecutiveLosses}/${s.allowedLosses} balance=${s.balance}`)
+    check('bet keeps climbing past allowedLosses (1 -> 2 -> 4 -> 8)', Math.abs(s.nextBet - 8) < 1e-9, `nextBet=${s.nextBet}`)
+    check('consecutive losses are not reset mid-streak', s.consecutiveLosses === 3, `conLoss=${s.consecutiveLosses}`)
+
+    const cfgAllIn = {
+      ...cfg,
+      startBalance: 7,
+      manualBaseBet: 4,
+      autoCalAllowedLoss: false,
+      allowedLosses: 100,
+    }
+    const s2 = createFusionState(cfgAllIn)
+    s2.allowedLosses = 100
+    stepFusion(s2, cfgAllIn)
+    console.log(`after first loss (bal 3, ladder bet 8): nextBet=${s2.nextBet}`)
+    check('over-balance ladder bet is not shrunk to 90% of balance', Math.abs(s2.nextBet - 8) < 1e-9, `nextBet=${s2.nextBet}`)
+    stepFusion(s2, cfgAllIn)
+    check('all-in loss leaves balance at zero', s2.balance <= cfgAllIn.minBet, `balance=${s2.balance}`)
+    check('next step stops with balance exhausted', stepFusion(s2, cfgAllIn) === 'balance exhausted')
+  } finally {
+    Math.random = originalRandom
+  }
 }
 
 console.log(`\n${fail === 0 ? '✅ ALL PASS' : '❌ FAILURES'} — ${pass} passed, ${fail} failed\n`)

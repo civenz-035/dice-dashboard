@@ -573,7 +573,7 @@ This uses real money.`,
           onClick={() => onChange(!value)}
           aria-pressed={value}
           className={`w-10 h-5 rounded-full relative transition-colors shrink-0 ${
-            value ? 'bg-accent' : 'bg-gray-700'
+            value ? 'bg-accent' : 'bg-dark-outline'
           }`}
         >
           <span
@@ -766,14 +766,14 @@ This uses real money.`,
               <button
                 onClick={checkLive}
                 disabled={checking || !apiKey.trim()}
-                className="py-2 rounded-lg text-xs font-medium bg-gray-800 text-white hover:bg-gray-700 disabled:opacity-40 transition-colors"
+                className="py-2 rounded-lg text-xs font-medium bg-gray-800 text-dark-on-surface hover:bg-gray-700 disabled:opacity-40 transition-colors"
               >
                 {checking ? 'Checking…' : '🔌 Check API'}
               </button>
               <button
                 onClick={runLive}
                 disabled={runningLive || !liveStatus?.connected}
-                className="py-2 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-500 disabled:opacity-40 transition-colors"
+                className="py-2 rounded-lg text-xs font-semibold bg-red-600 text-white hover:brightness-110 disabled:opacity-40 transition-colors"
               >
                 {runningLive ? 'Running…' : '🚀 Run live'}
               </button>
@@ -964,7 +964,7 @@ This uses real money.`,
         {/* ── Toolbar: mode + save/reset ─────────────────────────── */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex items-center gap-2">
-            <span className="px-3 py-1 bg-white/10 rounded-full text-xs text-white">
+            <span className="px-3 py-1 bg-dark-surface-container-highest rounded-full text-xs text-dark-on-surface">
               {MODE_NAMES[config.mainMode]}
             </span>
             {config.enableVault && (
@@ -990,7 +990,7 @@ This uses real money.`,
             </button>
             <button
               onClick={() => void handleSave()}
-              className="px-4 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold hover:brightness-110 transition"
+              className="px-4 py-1.5 rounded-lg bg-accent text-on-neon-gold text-xs font-semibold hover:brightness-110 transition"
               title="Write these values into config/fusion.env"
             >
               Save → fusion.env
@@ -1126,7 +1126,7 @@ This uses real money.`,
               type="button"
               onClick={() => void handleSaveStrategy()}
               disabled={strategyBusy}
-              className="px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold hover:brightness-110 disabled:opacity-40 transition"
+              className="px-3 py-1.5 rounded-lg bg-accent text-on-neon-gold text-xs font-semibold hover:brightness-110 disabled:opacity-40 transition"
               title="บันทึกค่าปัจจุบันทั้งชุดเป็น strategy นี้"
             >
               💾 Save current
@@ -1197,8 +1197,8 @@ This uses real money.`,
               onClick={() => setActiveGroup(group.id)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 activeGroup === group.id
-                  ? 'bg-white text-gray-950'
-                  : 'text-muted hover:text-text hover:bg-white/5'
+                  ? 'bg-dark-inverse-surface text-dark-inverse-on-surface'
+                  : 'text-muted hover:text-text hover:bg-dark-on-surface/10'
               }`}
             >
               <span>{group.icon}</span>

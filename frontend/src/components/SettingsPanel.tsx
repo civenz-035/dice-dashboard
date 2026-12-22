@@ -15,6 +15,7 @@ import {
   saveFusionConfig,
   saveFusionConfigToEnv,
 } from '../lib/fusion'
+import { THEMES, applyTheme, themeMeta } from '../lib/themes'
 
 const CURRENCY_LABELS: Record<string, string> = {
   trx: 'TRX (Tron)',
@@ -55,6 +56,11 @@ const SettingsPanel = () => {
     return () => window.clearTimeout(timer)
   }, [confirmClear])
 
+  // Leaving Settings without saving reverts the live preview to the saved theme.
+  useEffect(() => {
+    return () => applyTheme(loadSettings().theme)
+  }, [])
+
   const activeMirror = STAKE_MIRRORS.find((m) => m.replace(/\/+$/, '') === baseUrl.replace(/\/+$/, ''))
   const activeMinBet = minBetForCurrency(currency)
 
@@ -65,6 +71,11 @@ const SettingsPanel = () => {
 
   const patch = (next: Partial<AppSettings>) => {
     setDraft((prev) => ({ ...prev, ...next }))
+  }
+
+  const selectTheme = (theme: AppSettings['theme']) => {
+    patch({ theme })
+    applyTheme(theme)
   }
 
   const handleSave = async () => {
@@ -178,6 +189,94 @@ const SettingsPanel = () => {
           </button>
         </div>
       )}
+
+      {/* Theme Studio */}
+      <section
+        aria-labelledby="theme-heading"
+        className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-md"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-gutter-md border-b border-dark-outline-variant pb-gutter-sm">
+          <div className="flex flex-col gap-gutter-xs">
+            <h2
+              id="theme-heading"
+              className="font-body text-title-lg text-dark-on-surface flex items-center gap-gutter-sm"
+            >
+              <span className="material-symbols-outlined text-neon-gold" aria-hidden="true">
+                palette
+              </span>
+              Theme Studio
+            </h2>
+            <p className="font-body text-body-md text-dark-on-surface-variant">
+              เลือกธีมได้ทันที — กด Save Settings เพื่อบันทึกใช้ครั้งถัดไป
+            </p>
+          </div>
+          <span className="px-gutter-sm py-gutter-xs rounded-full bg-neon-gold/15 border border-neon-gold/40 font-body text-label-sm uppercase text-neon-gold">
+            {themeMeta(draft.theme).name}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-gutter-md">
+          {THEMES.map((theme) => {
+            const active = draft.theme === theme.id
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                aria-pressed={active}
+                aria-label={`Use ${theme.name} theme`}
+                onClick={() => selectTheme(theme.id)}
+                className={`group text-left rounded-lg border p-gutter-sm flex flex-col gap-gutter-sm transition-all duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-gold/60 ${
+                  active
+                    ? 'border-neon-gold bg-neon-gold/10 shadow-card ring-1 ring-neon-gold/50'
+                    : 'border-dark-outline-variant bg-dark-surface-container-low hover:border-neon-gold/60 hover:-translate-y-0.5'
+                }`}
+              >
+                <div
+                  data-theme={theme.id}
+                  className="theme-preview rounded-md overflow-hidden border border-dark-outline-variant bg-dark-surface p-gutter-sm h-24 flex flex-col gap-gutter-xs"
+                >
+                  <div className="flex items-center gap-gutter-xs">
+                    <span className="h-2.5 w-2.5 rounded-full bg-neon-gold" />
+                    <span className="h-2 w-16 rounded-full bg-dark-on-surface/80" />
+                    <span className="ml-auto h-4 w-10 rounded-full bg-neon-gold/85" />
+                  </div>
+                  <div className="flex items-center gap-gutter-xs">
+                    <span className="h-3 w-10 rounded-full bg-neon-gold/25 border border-neon-gold/40" />
+                    <span className="h-3 w-8 rounded-full bg-dark-surface-container-highest" />
+                    <span className="h-3 w-8 rounded-full bg-dark-surface-container-highest" />
+                  </div>
+                  <div className="mt-auto rounded-sm bg-dark-surface-container border border-dark-outline-variant p-gutter-xs flex items-end gap-gutter-xs">
+                    <span className="h-3 w-1.5 rounded-full bg-neon-gold/70" />
+                    <span className="h-5 w-1.5 rounded-full bg-neon-gold" />
+                    <span className="h-4 w-1.5 rounded-full bg-dark-success" />
+                    <span className="h-7 w-1.5 rounded-full bg-neon-gold/60" />
+                    <span className="ml-auto h-2 w-10 rounded-full bg-dark-on-surface-variant/60" />
+                  </div>
+                </div>
+
+                <div className="flex items-start justify-between gap-gutter-xs">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="font-body text-title-md text-dark-on-surface truncate">{theme.name}</span>
+                    <span className="font-body text-label-sm text-dark-on-surface-variant">{theme.tagline}</span>
+                  </div>
+                  <span
+                    className={`material-symbols-outlined text-[18px] shrink-0 ${
+                      active ? 'text-neon-gold' : 'text-dark-outline group-hover:text-neon-gold'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {active ? 'check_circle' : 'radio_button_unchecked'}
+                  </span>
+                </div>
+
+                <span className="font-body text-[11px] uppercase tracking-wider text-dark-on-surface-variant/80">
+                  {theme.mode === 'light' ? 'Light · Daylight' : 'Dark'}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
 
       {/* Settings Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">

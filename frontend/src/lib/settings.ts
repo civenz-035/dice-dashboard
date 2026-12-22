@@ -1,6 +1,8 @@
 // App-wide browser preferences (localStorage) + shared constants.
 // Kept dependency-free so both the UI and lib helpers can import it safely.
 
+import { DEFAULT_THEME, isThemeId, type ThemeId } from './themes'
+
 export const APP_VERSION = '2.0.0'
 
 export const SETTINGS_KEY = 'dice-lab-settings'
@@ -20,6 +22,8 @@ export type AppSettings = {
   forceReread: boolean
   /** Keep SIM session snapshot synced across tabs (localStorage). */
   syncSimTabs: boolean
+  /** Active visual theme from src/lib/themes.ts. */
+  theme: ThemeId
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -28,6 +32,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   soundAlerts: true,
   forceReread: true,
   syncSimTabs: true,
+  theme: DEFAULT_THEME,
 }
 
 export const POLL_OPTIONS = [250, 500, 1000, 2000] as const
@@ -60,6 +65,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     soundAlerts: typeof obj.soundAlerts === 'boolean' ? obj.soundAlerts : DEFAULT_SETTINGS.soundAlerts,
     forceReread: typeof obj.forceReread === 'boolean' ? obj.forceReread : DEFAULT_SETTINGS.forceReread,
     syncSimTabs: typeof obj.syncSimTabs === 'boolean' ? obj.syncSimTabs : DEFAULT_SETTINGS.syncSimTabs,
+    theme: isThemeId(obj.theme) ? obj.theme : DEFAULT_SETTINGS.theme,
   }
 }
 

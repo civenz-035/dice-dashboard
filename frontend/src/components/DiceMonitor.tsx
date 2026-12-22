@@ -344,7 +344,7 @@ const DiceMonitor = () => {
         </button>
         <button
           onClick={toggleStopOnHit}
-          className={`btn text-[11px] px-2.5 py-1 ${stopOnHitArmed ? 'bg-gradient-to-br from-warning to-orange-500 border-0 text-white' : ''}`}
+          className={`btn text-[11px] px-2.5 py-1 ${stopOnHitArmed ? 'bg-gradient-to-br from-warning to-orange-500 border-0 text-on-neon-gold' : ''}`}
         >
           🎯 {stopOnHitArmed ? 'Armed' : 'Stop on Hit'}
         </button>
@@ -354,7 +354,7 @@ const DiceMonitor = () => {
             <button
               key={s}
               onClick={() => setSpeed(s)}
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${speed === s ? 'bg-accent text-white' : 'text-muted hover:text-text'}`}
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${speed === s ? 'bg-accent text-on-neon-gold' : 'text-muted hover:text-text'}`}
             >
               {s}x
             </button>
@@ -409,20 +409,21 @@ const DiceMonitor = () => {
           <div className="relative flex-1 min-h-0 bg-surface border border-border rounded-lg overflow-hidden">
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
               {[0, 20, 40, 60, 80, 100].map((y) => (
-                <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="rgba(99,120,200,0.15)" strokeWidth="0.25" />
+                <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="rgb(var(--dl-dark-outline-variant))" strokeOpacity="0.6" strokeWidth="0.25" />
               ))}
-              <line x1="0" y1={startY} x2="100" y2={startY} stroke="rgba(125,138,165,0.5)" strokeWidth="0.3" strokeDasharray="1.5 1.5" />
+              <line x1="0" y1={startY} x2="100" y2={startY} stroke="rgb(var(--dl-dark-outline))" strokeOpacity="0.6" strokeWidth="0.3" strokeDasharray="1.5 1.5" />
               {equity.length > 1 && (
                 <>
                   <polyline
-                    points={`0,100 ${points} 100,100`}
-                    fill="rgba(107,140,255,0.10)"
+                    points={`0 100 ${points} 100 100`}
+                    fill="rgb(var(--dl-neon-gold))"
+                    fillOpacity="0.12"
                     stroke="none"
                   />
                   <polyline
                     points={points}
                     fill="none"
-                    stroke="#6B8CFF"
+                    stroke="rgb(var(--dl-neon-gold))"
                     strokeWidth="1.4"
                     vectorEffect="non-scaling-stroke"
                     strokeLinejoin="round"
@@ -469,7 +470,7 @@ const DiceMonitor = () => {
             <div className="relative h-1.5 mt-2 rounded-full bg-border overflow-hidden">
               <div className="absolute inset-y-0 left-0 bg-success/60" style={{ width: `${cfg.chance}%` }} />
               <div
-                className="absolute top-0 bottom-0 w-0.5 bg-white"
+                className="absolute top-0 bottom-0 w-0.5 bg-dark-on-surface"
                 style={{ left: `${rollPct}%` }}
               />
             </div>

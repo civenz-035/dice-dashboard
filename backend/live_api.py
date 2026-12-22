@@ -983,15 +983,7 @@ def _execute_live_fusion(
                     )
                     loss_mul = mul
 
-                    new_bet = actual_bet * mul
-                    if new_bet > balance:
-                        new_bet = balance * 0.9
-                    next_bet = max(new_bet, min_bet)
-
-                    if consecutive_losses >= allowed_losses:
-                        update_base(chance)
-                        consecutive_losses = 0
-                        next_bet = max(base_bet, min_bet)
+                    next_bet = max(actual_bet * mul, min_bet)
 
                     if main_mode == 1:
                         need = wager_loss_amount + (original_cycle_balance * req.recoverProfitPct) / 100.0

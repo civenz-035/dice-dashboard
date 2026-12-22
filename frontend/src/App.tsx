@@ -6,6 +6,8 @@ import SettingsPanel from './components/SettingsPanel'
 import HistoryPanel from './components/HistoryPanel'
 import AutomationPanel from './components/AutomationPanel'
 import { loadAutomationConfig, DEFAULT_AUTOMATION, type AutomationConfig } from './lib/automation'
+import { SETTINGS_SYNC_EVENT, loadSettings } from './lib/settings'
+import { applyTheme } from './lib/themes'
 
 export type TabType = 'monitor' | 'fusion' | 'automation' | 'history' | 'settings'
 
@@ -27,8 +29,14 @@ function App() {
     return () => window.removeEventListener('dice-lab-goto-tab', onGoto)
   }, [])
 
+  useEffect(() => {
+    const onSettingsSync = () => applyTheme(loadSettings().theme)
+    window.addEventListener(SETTINGS_SYNC_EVENT, onSettingsSync)
+    return () => window.removeEventListener(SETTINGS_SYNC_EVENT, onSettingsSync)
+  }, [])
+
   return (
-    <div className="min-h-dvh flex flex-col bg-dark-surface text-dark-on-surface">
+    <div className="app-shell min-h-dvh flex flex-col text-dark-on-surface">
       <Header activeTab={activeTab} onTabChange={setActiveTab} />
 
       <main className="flex-1 w-full min-w-0">

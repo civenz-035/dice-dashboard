@@ -19,7 +19,7 @@ export const StableNumberInput = memo(function StableNumberInput({
   step = 0.01,
   min,
   max,
-  className = "w-full bg-gray-950 border border-gray-800 rounded px-2 py-1 text-xs text-white focus:border-gray-600 focus:outline-none"
+  className = "w-full bg-gray-950 border border-gray-800 rounded px-2 py-1 text-xs text-dark-on-surface focus:border-gray-600 focus:outline-none"
 }: StableNumberInputProps) {
   // Local ref for the input element
   const inputRef = useRef<HTMLInputElement>(null);
@@ -83,7 +83,7 @@ interface StableTextInputProps {
 export const StableTextInput = memo(function StableTextInput({
   value,
   onChange,
-  className = "w-full bg-gray-950 border border-gray-800 rounded px-2 py-1 text-xs text-white focus:border-gray-600 focus:outline-none",
+  className = "w-full bg-gray-950 border border-gray-800 rounded px-2 py-1 text-xs text-dark-on-surface focus:border-gray-600 focus:outline-none",
   placeholder
 }: StableTextInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);

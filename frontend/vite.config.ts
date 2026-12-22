@@ -10,6 +10,7 @@ export default defineConfig({
   server: {
     port: 3000,
     host: true,
+    allowedHosts: true,
     // Proxy /api requests to FastAPI backend (live_api.py)
     proxy: {
       '/api': {

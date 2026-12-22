@@ -54,29 +54,35 @@
   }
 
   ::selection {
-    background: rgba(34, 211, 238, 0.9);
-    color: #041e26;
+    background: rgb(var(--dl-neon-gold) / 0.9);
+    color: rgb(var(--dl-on-neon-gold));
   }
 
-  /* Midnight Obsidian native form controls (Tailwind forms plugin stand-in) */
+  /* Theme-aware native form controls (Tailwind forms plugin stand-in) */
   input[type='checkbox'],
   input[type='radio'] {
-    accent-color: #22d3ee;
-    color-scheme: dark;
+    accent-color: rgb(var(--dl-neon-gold));
+    color-scheme: inherit;
   }
 
   input[type='number'],
   select {
-    color-scheme: dark;
+    color-scheme: inherit;
   }
 
   select option {
-    background-color: #0b0e14;
-    color: #f1f5f9;
+    background-color: rgb(var(--dl-dark-surface-container-high));
+    color: rgb(var(--dl-dark-on-surface));
   }
 }
 
 @layer components {
+  .app-shell {
+    background-color: rgb(var(--dl-dark-surface));
+    background-image: var(--dl-ambient);
+    background-attachment: fixed;
+  }
+
   .btn {
     @apply rounded-full font-bold cursor-pointer transition-all duration-200
            border border-dark-outline-variant bg-transparent text-dark-on-surface-variant
@@ -86,7 +92,7 @@
 
   .btn-primary {
     @apply bg-dark-primary-container border border-neon-gold/40 text-dark-on-primary-container
-           shadow-card hover:translate-y-[-1px] hover:bg-dark-primary;
+           shadow-card hover:translate-y-[-1px] hover:brightness-110;
   }
 
   .btn-run {
@@ -117,7 +123,11 @@
   .tab-active {
     @apply bg-neon-gold/15 text-neon-gold;
   }
+}
 
+/* Theme preview cards in Settings inherit the full token set from themes.css. */
+.theme-preview {
+  color-scheme: inherit;
 }
 
 /* Material Symbols + hidden attribute — 1:1 from the exported Stitch shells */
@@ -146,7 +156,7 @@
 
 @layer utilities {
   .font-mono {
-    font-family: 'Spline Sans Mono', ui-monospace, 'JetBrains Mono', Consolas, monospace;
+    font-family: var(--dl-font-mono, 'Spline Sans Mono'), ui-monospace, 'JetBrains Mono', Consolas, monospace;
   }
 }
 

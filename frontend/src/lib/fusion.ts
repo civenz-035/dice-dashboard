@@ -798,15 +798,7 @@ export function stepFusion(s: FusionState, cfg: FusionConfig, betOverride?: numb
         : cfg.manualLossMul
       s.lossMul = mul
 
-      let newBet = bet * mul
-      if (newBet > s.balance) newBet = s.balance * 0.9
-      s.nextBet = Math.max(newBet, cfg.minBet)
-
-      if (s.consecutiveLosses >= s.allowedLosses) {
-        updateBase(s, cfg, s.chance)
-        s.consecutiveLosses = 0
-        s.nextBet = Math.max(s.baseBet, cfg.minBet)
-      }
+      s.nextBet = Math.max(bet * mul, cfg.minBet)
 
       if (cfg.mainMode === 1) {
         const need = s.wagerLossAmount + (s.originalCycleBalance * cfg.recoverProfitPct) / 100

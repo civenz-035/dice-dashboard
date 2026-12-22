@@ -5,9 +5,10 @@
 >  repo นี้ไม่มี `scripts/handoff.py` — อัปเดต block ด้านล่างด้วยมือตอนปิด session
 
 <!-- HANDOFF:FACTS:START -->
-> **อัปเดตล่าสุด:** 2026-12-18 18:45 · commit `fc4c731` (main, sync `origin/main`)
-> **ไฟล์ค้างแก้:** 11 (M 10 + D 1) + untracked 4 · **งานค้างล่าสุด:** Midnight Obsidian UI redesign (ยังไม่ commit/deploy)
-> **tests:** vault 5/5 · minbet-cap 14 · automation 10/10 · pytest 7 passed · auto-calc 25/31 (❌ 6 เดิม)
+> **อัปเดตล่าสุด:** 2026-12-22 (cloud workspace) · preview server รันอยู่บน `0.0.0.0:3000` (Vite dev, `mcp__mlai__preview` ready, HTTP 200)
+> **ไฟล์ค้างแก้:** 17 tracked + 2 ใหม่ (`frontend/src/lib/themes.ts`, `frontend/src/themes.css`) — multi-theme UI + bug fix loss-ladder (`backend/live_api.py`, `frontend/src/lib/fusion.ts`, `tests/test-fusion-minbet-cap.mjs`; เพิ่ม regression test §5) · **งานค้างล่าสุด:** ยังไม่ commit/push
+> **tests (รันบน final code):** `npx tsc --noEmit` ผ่าน · `npm run build` ผ่าน (49 modules, CSS 59.60 kB / JS 332.30 kB `index-Bu6CfuEu.js`) · `node --test tests/*.mjs` ผ่าน 4/4 ไฟล์ (exit 0) · `python3 -m py_compile backend/live_api.py` ผ่าน · pytest ไม่มีใน env นี้ (`No module named pytest`)
+> **หมายเหตุ cloud:** preview = Vite dev server (`--host 0.0.0.0 --port 3000 --strictPort`) พร้อม proxy `/api` → `127.0.0.1:7374`; backend ไม่รัน (/api/health, /api/fusion/config = 500 ตาม AGENTS.md ห้ามรัน backend บน dev PC); mcp browser URL-mode ยัง fail ด้วย Playwright `wrap_handler` (`'builtin_function_or_method' object has no attribute '_pw_impl_instance_'`; `success:false` แต่ `interactive:true` — harness bug, /opt/mlai/venv read-only แก้จาก repo ไม่ได้; file-mode ผ่าน; ทดสอบหน้า static เปล่าแล้ว fail เหมือนกัน → ไม่ใช่แอป); `browser_pane` ผ่าน: 390x844 (Ember Forge, `.mlai/browser/screenshot-36ebf676.png`) และ 1280x900 (Paper Daylight, `.mlai/browser/screenshot-4dd366e8.png`), สลับธีม + Save/reload persistence ผ่าน, page error 0, failed request มีเฉพาะ `/api/*` 500
 <!-- HANDOFF:FACTS:END -->
 
 ## เปิด session ใหม่ ทำ 4 อย่างนี้ (60 วินาที)
@@ -60,7 +61,13 @@ start.bat -Sim     # เฉพาะ frontend ไม่เปิด backend
 - **Fusion (`FusionPanel.tsx`):** Mode 1 (Wager + Recovery) / Mode 2 (Profit Focus), presets, Auto/Manual calculation (base bet, allowed losses, loss multiplier, chance), Vault/Chance/Stop rules, Safety, Saved strategies (บันทึก/โหลด/ลบ; backend ล่มใช้ offline copy), แก้ค่าแล้ว debounce `POST /api/fusion/config` ลง `fusion.env` (สำรอง comment ไทย, no-op = `written: 0`, ปฏิเสธ `*_API_KEY`/`*TOKEN`/`*SECRET`)
 - **Auto (`AutomationPanel.tsx` + `lib/automation.ts` + `lib/automationEngine.ts` + `backend/automation_engine.py`):** master toggle + General / On Loss / On Win / Auto-withdraw-tip / Seed reset / Min-Max bet clamp; บันทึกที่ `localStorage['dice-lab-automation-config']` (event `dice-lab-automation-sync`); backend ประเมิน automation ต่อ request ด้วย (`RunRequest.automation`) — มีเทสต์ทั้ง Node (`tests/test-automation.mjs`) และ pytest (`tests/test_automation_engine.py`)
 - **History (`HistoryPanel.tsx`):** `SESSION LOG` — สลับ SIM (snapshot ใน `localStorage['dice-lab-sim-session']`) / LIVE (`GET /api/fusion/history`), live logs, session summary block, ล้างทั้งหมดมี confirm; backend มี `DELETE /api/fusion/history/{record_id}` + `POST /api/fusion/history/clear` (ดูช่องว่างใน "ต้องทำด่วน")
-- **Settings (`SettingsPanel.tsx`):** การ์ดตั้งค่า (autoStart/sound/notifications/theme — เป็น local state ยังไม่ persist), Theme dark/light/auto, Danger Zone (Clear History), System Info (static — `Last Updated 2026-12-01`)
+- **Settings (`SettingsPanel.tsx`):** การ์ดตั้งค่า (Stake Mirror & Currency Presets, Monitor Preferences, LocalStorage & Offline Sync, API Key Security Policy — บันทึกผ่าน `localStorage['dice-lab-settings']` โดย `lib/settings.ts`), Danger Zone (Clear Cache), System Info
+- **Multi-theme UI (uncommitted, 2026-12-22):** 5 ธีมเลือกได้ — **Midnight Obsidian** (default, dark cyan), **Ember Forge** (dark amber), **Jade Terminal** (dark green, monospace), **Sakura Dusk** (dark plum/pink), **Paper Daylight** (light paper)
+  - นิยามที่ `frontend/src/lib/themes.ts` (`THEME_IDS`, `ThemeId`, `DEFAULT_THEME`, `THEMES`, `applyTheme`) + token RGB ต่อธีมใน `frontend/src/themes.css` (`[data-theme=...]`, radii/ฟอนต์/ambient/shadow)
+  - `frontend/tailwind.config.js` อ้าง CSS var ผ่าน `rgb(var(--dl-X) / <alpha-value>)`; `frontend/src/index.css` ใช้ var สำหรับ selection/scrollbar/input + `.app-shell` ambient
+  - Theme Studio ในแท็บ Settings: การ์ด preview 5 ธีม (`aria-label="Use <Name> theme"`, `aria-pressed`), preview ทันที, กด **Save Settings** จึงบันทึก `theme` ลง `dice-lab-settings` (ออกจาก Settings โดยไม่ Save จะ revert เป็นธีมที่บันทึกไว้); `main.tsx` เรียก `applyTheme(loadSettings().theme)` ก่อน render, `App.tsx` ฟัง `SETTINGS_SYNC_EVENT`
+  - Chart/controls (`ConfigPanel`, `FusionPanel`, `DiceMonitor`, `FusionMonitor`, `StableInput`) ใช้ semantic/theme CSS var (SVG stroke/fill, grid, scrollbar, toggle) แทน hex/rgba ตายตัว
+  - QA ผ่าน `browser_pane`: สลับครบ 5 ธีมที่ 1440x900, Save+reload ของ Ember Forge persist, Paper Daylight อ่านได้ชัดบน Monitor/Settings/Fusion, 390x844 Theme Studio เรียงคอลัมน์เดียวไม่มี overflow; mcp browser URL-mode ยัง fail จาก harness bug (ดู facts)
 - **ดีไซน์ Midnight Obsidian (uncommitted, 2026-12-18):** token สี/ฟอนต์/radius/spacing ใน `frontend/tailwind.config.js` + `frontend/src/index.css`, ฟอนต์ Alatsi / Instrument Sans / Spline Sans Mono / Material Symbols โหลดผ่าน Google Fonts ใน `frontend/index.html`, remap legacy palette (gray/emerald/red/cyan/amber/slate) และ block remap hex เก่าท้าย `index.css`
   - QA ผ่าน MCP Browser: ครบ 5 แท็บ, console error **0**, network fail 0, ไม่มี horizontal overflow ที่ 390 / 600 / 1440px, ฟอนต์โหลดครบ, SIM Start→Stop ได้, roll detail modal ธีมมืดถูกต้อง, Automation toggle/disabled inputs/disabled Save button เป็นสีธีม + knob อยู่ในราง, mobile nav มี accessible name
   - Build: `npx tsc --noEmit -p tsconfig.json` ผ่าน, `npm run build` ผ่าน (Vite ~3–6 วิ)
@@ -75,7 +82,7 @@ start.bat -Sim     # เฉพาะ frontend ไม่เปิด backend
    - History: คลิกแถวเปิด **BET INFORMATION modal** + ปุ่มลบรายแถว (backend `DELETE /api/fusion/history/{record_id}` มีแล้ว) + ตัวกรอง ALL / LIVE / SIM (ปัจจุบันสลับ SIM/LIVE)
    - Monitor: Session Graph โหมด PnL / Balance / Roll, ช่วง 20R / 50R / 100R / ALL, Y AUTO / ZERO, crosshair tooltip
    - เก็บกวาด `AutomationPanel.tsx` ที่ยังมี hex เก่า (`#0E7C86`, `#D8E1E4`, `#F4FAFA`, `#FDF4F3`, ฯลฯ) และ block remap ท้าย `index.css` — ระวัง `.bg-white { background-color: #131823 }` เป็น global ไปโดน knob ของ toggle ใน `SettingsPanel.tsx`/component อื่น; `disabled:*` variants ไม่ถูก remap ต้องเปลี่ยนเป็น token
-   - Settings: toggles ยังไม่ persist, System Info วันที่ hardcode `2026-12-01` — จะทำจริงหรือเอาออก
+   - Settings: ค่าตั้งค่า persist ผ่าน `localStorage['dice-lab-settings']` แล้ว (รวม `theme`), System Info วันที่ hardcode `2026-12-01` — จะทำจริงหรือเอาออก
 4. **ต่อจาก UI:** ทดสอบ LIVE จริงด้วย key ของผู้ใช้ (ไม่ถูกเก็บบน server) แบบ минимальный bet — ยังไม่เคย verify end-to-end
 
 ## ปัญหา / ข้อจำกัดที่รู้อยู่
@@ -88,7 +95,7 @@ start.bat -Sim     # เฉพาะ frontend ไม่เปิด backend
 - **Automation:** config อยู่ฝั่ง browser (`localStorage['dice-lab-automation-config']`); backend รับ `automation` มากับ `RunRequest` และประเมิน rules เอง; ใน SIM `withdraw`/`tip` เป็นการจำลอง (จบ session ด้วยเหตุผล `Auto: ... (SIM จำลองการถอน/ทิป)`)
 - **`index.css` remap block ท้ายไฟล์เป็น unlayered** จึงชนะ utility ของ Tailwind — `.bg-white` ถูก override เป็น `#131823` ทั้งแอป, hex เก่าบางตัว (`#B9D6DA`, `#F4FAFA`, `#FDF4F3`, `#E7B9B5`, `#8A2E26` ฯลฯ) ยังไม่ถูก remap; ควรย้ายเป็น token แล้วลบ block นี้ออกเมื่อสะดวก
 - **History:** ปัจจุบันเป็น `SESSION LOG` สลับ SIM/LIVE เท่านั้น ยังไม่มี modal รายละเอียดรายแถว/ปุ่มลบรายแถว/ตัวกรอง ALL
-- **Settings:** state ชั่วคราว (ไม่บันทึกลง localStorage), System Info เป็นข้อมูลนิ่ง (`Last Updated 2026-12-01`)
+- **Settings:** บันทึกผ่าน `localStorage['dice-lab-settings']` แล้ว (รวม `theme` — ต้องกด Save Settings; theme preview revert ถ้าออกโดยไม่ Save), System Info เป็นข้อมูลนิ่ง (`Last Updated 2026-12-01`)
 - **ไม่มี auth:** เป็น single-operator dashboard ไม่มี login — อย่าเปิดพอร์ตเพิ่มเกิน topology เดิม (Lightsail + Tailscale)
 - **Vite proxy:** `DASHBOARD_API_URL` default `http://127.0.0.1:7374`; `start.ps1`/`start.sh` ตั้ง `DASHBOARD_API_HOST` เป็น Tailscale IP (fallback `127.0.0.1`) และส่ง `DASHBOARD_API_URL` ให้ Vite ตาม; port 3000/7374 ถูกคืนก่อนเริ่ม
 - **`npm run build`** = `tsc && vite build` → `frontend/dist/` (gitignored); static server `.serve-dist.cjs` เป็น helper สำหรับ preview (tracked ใน `fc4c731`) ไม่มี `/api` proxy
@@ -105,12 +112,14 @@ start.bat -Sim     # เฉพาะ frontend ไม่เปิด backend
 | `frontend/src/components/FusionPanel.tsx` | Fusion strategy form + presets + saved strategies + save ลง `fusion.env` (~1,230) |
 | `frontend/src/components/AutomationPanel.tsx` | Auto tab UI (toggle, rule cards, advanced panel, preview) (~675) |
 | `frontend/src/components/HistoryPanel.tsx` | History/Session Log (SIM/LIVE, summary, clear) (~503) |
-| `frontend/src/components/SettingsPanel.tsx` | Settings, Theme, Danger Zone, System Info |
+| `frontend/src/components/SettingsPanel.tsx` | Settings, Theme Studio (5 ธีม + preview), Danger Zone, System Info |
+| `frontend/src/lib/themes.ts` · `frontend/src/themes.css` | นิยาม 5 ธีม, `applyTheme`, token RGB ต่อ `[data-theme]` |
+| `frontend/src/lib/settings.ts` | `AppSettings` (`localStorage['dice-lab-settings']`, รวม `theme`) + load/save/normalize |
 | `frontend/src/lib/fusion.ts` | default config, localStorage helpers (`dice-lab-*`), env helpers, สูตร `payoutFor`/`multiplierFor`/`allowedLossesFor`/`stepFusion`/`resetFusionProgression` (~848) |
 | `frontend/src/lib/automation.ts` · `automationEngine.ts` | Automation config/normalize/localStorage + rule evaluator + `clampBetForAutomation` |
 | `frontend/src/lib/strategies.ts` | named strategies (backend + offline/pending copy) |
 | `frontend/src/lib/config.ts` · `monitorPrefs.ts` | HUD visibility prefs (`dice-lab-visibility`), metric prefs (`dice-lab-fusion-metrics`) |
-| `frontend/tailwind.config.js` · `frontend/src/index.css` | Midnight Obsidian tokens + component classes + legacy remap block |
+| `frontend/tailwind.config.js` · `frontend/src/index.css` | theme tokens (CSS vars ต่อ `[data-theme]`) + component classes + legacy remap block |
 | `frontend/index.html` | title/fonts/meta theme-color |
 | `backend/live_api.py` | FastAPI ทั้งหมด (~1,535): health, fusion config/strategies, live status/run/start/job/stop/stop-on-hit, history |
 | `backend/automation_engine.py` | automation parity ฝั่ง backend |
@@ -154,6 +163,10 @@ start.bat -Sim     # เฉพาะ frontend ไม่เปิด backend
 
 ## Changelog (ใหม่ → เก่า)
 
+- **(uncommitted) 2026-12-22 — fix: Fusion bet ladder หดตัวเองตอนแพ้:** ลบการ reset `next_bet` กลับ `base_bet` เมื่อ `consecutive_losses >= allowed_losses` และลบการ clamp `new_bet = balance * 0.9` ออกจากทั้ง `frontend/src/lib/fusion.ts` (SIM) และ `backend/live_api.py` (LIVE); ladder จะไล่ขึ้นต่อจนชนะแล้วค่อยคืน base ตามปกติ หรือเดิมพันจน balance หมด (all-in = `min(next_bet, balance)`; แพ้ → balance 0 → หยุดที่ `balance exhausted` / `balance below minimum bet`) ตามเงื่อนไข stop เดิม (`stopProfit`/`stopOnHit`/`stopLoss`); เพิ่ม regression test ใน `tests/test-fusion-minbet-cap.mjs` §5 (ยืนยันว่า fail บนโค้ดเดิม 5 จุด และผ่านหลังแก้ 19/19)
+- **(uncommitted) 2026-12-22 — multi-theme UI:** เพิ่มระบบธีม 5 แบบเลือกได้ — Midnight Obsidian (default), Ember Forge, Jade Terminal, Sakura Dusk, Paper Daylight; ไฟล์ใหม่ `frontend/src/lib/themes.ts` + `frontend/src/themes.css` (`[data-theme=...]` token RGB/radius/font/ambient/shadow); `tailwind.config.js`/`index.css` ใช้ CSS var; `SettingsPanel.tsx` เพิ่ม Theme Studio (การ์ด preview 5 ธีม + `aria-pressed`), `settings.ts` เพิ่ม `theme` ใน `AppSettings`/normalize, `main.tsx` + `App.tsx` apply theme (และฟัง `SETTINGS_SYNC_EVENT`); `ConfigPanel`/`FusionPanel`/`DiceMonitor`/`FusionMonitor`/`StableInput` เปลี่ยนสี hex/rgba เป็น semantic theme var; QA: `npx tsc --noEmit` + `npm run build` (49 modules, CSS 59.60 kB / JS 332.45 kB) ผ่าน, `node --test tests/*.mjs` ผ่าน 4/4 ไฟล์, preview `mcp__mlai__preview` ready HTTP 200, `browser_pane` ตรวจ 390x844 (Ember Forge) และ 1280x900 (Paper Daylight) + สลับครบ 5 ธีม + Save/reload persistence ผ่าน (`.mlai/browser/screenshot-36ebf676.png`, `screenshot-4dd366e8.png`); ยังไม่ commit/push; mcp browser URL-mode ยัง fail จาก Playwright harness bug เดิม
+- **(uncommitted) 2026-12-22 (continued)** — cloud workspace: reran checks on final code — preview still on `0.0.0.0:3000` (pid 4394, HTTP 200), `npx tsc --noEmit` + `npm run build` ผ่าน, `node --test tests/*.mjs` ผ่าน 4/4 ไฟล์; `browser_pane` ยืนยัน 1440x900 และ 390x844 (`.mlai/browser/screenshot-998c5c3e.png`, `screenshot-826bf596.png`), title ครบ, page error 0, network fail เฉพาะ `/api/*` 500 เพราะ backend ไม่รัน; mcp browser URL-mode ยัง fail ด้วย Playwright `wrap_handler` (`'builtin_function_or_method' object has no attribute '_pw_impl_instance_'`, harness bug ใน /opt/mlai/venv read-only — file-mode ผ่าน); ยังไม่ commit/push
+- **(uncommitted) 2026-12-22** — cloud workspace: opened preview on `0.0.0.0:3000` (pid 3527, HTTP 200); added `allowedHosts: true` to `server` in `frontend/vite.config.ts` so the preview host gets 200 instead of 403; rerun on final code: `npx tsc --noEmit` ผ่าน, `npm run build` ผ่าน, `node --test tests/test-automation.mjs` 10/10; ยืนยันหน้า render 390x844 และ 1440x900 ด้วย `browser_pane` (ไอคอน/ฟอนต์ครบ, ไม่มี page error; `/api/*` 500 เพราะ backend :7374 ไม่รัน); mcp browser URL-mode ยัง fail จาก Playwright `wrap_handler` (harness bug, fail ทุกหน้า) แต่ screenshot 1440x900 ออกและหน้าโหลดครบ (ฟอนต์ Google Fonts ถูกบล็อกใน sandbox เลยเห็นเป็น tofu)
 - **(uncommitted) 2026-12-18** — Midnight Obsidian UI redesign: theme tokens (`tailwind.config.js`, `index.css`), fonts (`index.html`), page headings, Header/TabNavigation/Footer ใหม่, ปรับ `AutomationPanel`/`FusionPanel`/`HistoryPanel`/`SettingsPanel`; QA fixes: Automation switch/inputs/save-disabled เป็น token (knob อยู่ในราง), `TabNavigation` เพิ่ม `aria-label`; `npm run build` + tsc ผ่าน, browser QA console 0; ยังไม่ commit/deploy
 - `fc4c731` 2026-12-18 — `upgrade ui and setting controll`: เพิ่มแท็บ Automation (`AutomationPanel.tsx`, `lib/automation.ts`, `automationEngine.ts`), backend `automation_engine.py`, hook ใน `FusionMonitor` (clamp bet, evaluate, reset/stop/withdraw/tip SIM), `resetFusionProgression` ใน `fusion.ts`, tests `test-automation.mjs` + `test_automation_engine.py`, `.serve-dist.cjs`, ปรับ `FusionMonitor`/`TabNavigation`
 - `7e5f671` 2026-12-14 — `chore(security): untrack runtime config + add example files` (`config/*.example.*`, gitignore runtime config/history)

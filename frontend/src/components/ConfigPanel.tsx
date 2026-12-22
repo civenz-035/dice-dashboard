@@ -111,7 +111,7 @@ const ConfigPanel = () => {
                   {/* Label */}
                   <div className="flex items-start justify-between gap-2 mb-1.5">
                     <div>
-                      <span className="text-xs font-medium text-white">{field.label}</span>
+                      <span className="text-xs font-medium text-dark-on-surface">{field.label}</span>
                       {field.hint && <span className="text-[10px] text-gray-500 ml-1.5">{field.hint}</span>}
                     </div>
                     <button 
@@ -149,7 +149,7 @@ const ConfigPanel = () => {
                     <select
                       value={config[field.id] as string}
                       onChange={(e) => setValue(field.id, e.target.value as never)}
-                      className="w-full bg-gray-950 border border-gray-800 rounded px-2 py-1 text-xs text-white focus:border-gray-600 focus:outline-none"
+                      className="w-full bg-gray-950 border border-gray-800 rounded px-2 py-1 text-xs text-dark-on-surface focus:border-gray-600 focus:outline-none"
                     >
                       {field.options.map((opt) => (
                         <option key={opt} value={opt}>{opt}</option>
@@ -172,7 +172,7 @@ const ConfigPanel = () => {
             <button
               key={preset.name}
               onClick={() => applyPreset(preset.values)}
-              className="block p-2 hover:bg-white/10 rounded-lg transition-colors mb-1 last:mb-0"
+              className="block p-2 hover:bg-dark-on-surface/10 rounded-lg transition-colors mb-1 last:mb-0"
               title={preset.name}
             >
               <span className="text-xl">{preset.icon}</span>
@@ -185,8 +185,8 @@ const ConfigPanel = () => {
           onClick={() => setFieldsOpen(!fieldsOpen)}
           className={`p-3 rounded-full transition-all relative ${
             fieldsOpen 
-              ? 'bg-white text-gray-900 rotate-45' 
-              : 'bg-gray-900 text-gray-400 hover:text-white border border-gray-800'
+              ? 'bg-neon-gold text-on-neon-gold rotate-45' 
+              : 'bg-dark-surface-container-low text-dark-on-surface-variant hover:text-dark-on-surface border border-dark-outline-variant'
           }`}
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -222,11 +222,11 @@ const ConfigPanel = () => {
             background: transparent;
           }
           .custom-scrollbar::-webkit-scrollbar-thumb {
-            background: #374151;
+            background: rgb(var(--dl-dark-outline-variant));
             border-radius: 2px;
           }
           .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-            background: #4b5563;
+            background: rgb(var(--dl-dark-outline));
           }
         `}</style>
         
@@ -235,7 +235,7 @@ const ConfigPanel = () => {
           {/* Header */}
           <div className="flex items-center justify-between mb-4 shrink-0">
             <span className="text-xs font-medium text-gray-400">Fields</span>
-            <button onClick={() => setFieldsOpen(false)} className="text-gray-500 hover:text-white p-1">
+            <button onClick={() => setFieldsOpen(false)} className="text-gray-500 hover:text-dark-on-surface p-1">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
@@ -248,7 +248,7 @@ const ConfigPanel = () => {
               applyConfig()
               setFieldsOpen(false)
             }}
-            className="w-full py-2 mb-3 bg-white text-gray-900 rounded-full text-xs font-medium hover:bg-gray-100 shrink-0"
+            className="w-full py-2 mb-3 bg-neon-gold text-on-neon-gold rounded-full text-xs font-medium hover:brightness-110 shrink-0"
           >
             Apply & Close
           </button>
@@ -267,11 +267,11 @@ const ConfigPanel = () => {
                   key={field.id}
                   onClick={() => toggleField(field.id)}
                   className={`w-full text-left px-3 py-2 rounded-lg text-xs transition-all flex items-center justify-between ${
-                    on ? 'bg-white/10 text-white' : 'text-gray-500 hover:text-gray-300'
+                    on ? 'bg-neon-gold/15 text-neon-gold' : 'text-gray-500 hover:text-gray-300'
                   }`}
                 >
                   <span className={on ? 'font-medium' : ''}>{field.label}</span>
-                  <span className={`w-2 h-2 rounded-full ${on ? 'bg-green-400' : 'bg-gray-700'}`} />
+                  <span className={`w-2 h-2 rounded-full ${on ? 'bg-dark-success' : 'bg-dark-outline/60'}`} />
                 </button>
               )
             })}
@@ -283,8 +283,8 @@ const ConfigPanel = () => {
               onClick={() => setShowAll(!showAll)}
               className="w-full text-left text-[10px] text-gray-500 hover:text-gray-300 flex items-center gap-2"
             >
-              <span className={`w-3 h-3 rounded border flex items-center justify-center ${showAll ? 'bg-white border-white' : 'border-gray-600'}`}>
-                {showAll && <span className="text-gray-900 text-[8px]">✓</span>}
+              <span className={`w-3 h-3 rounded border flex items-center justify-center ${showAll ? 'bg-neon-gold border-neon-gold' : 'border-gray-600'}`}>
+                {showAll && <span className="text-on-neon-gold text-[8px]">✓</span>}
               </span>
               Show all
             </button>
